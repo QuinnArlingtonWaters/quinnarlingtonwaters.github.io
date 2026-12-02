@@ -1,0 +1,3221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced DSP Audio-Reactive & Multi-Image Compositor</title>
+    <style>
+        :root {
+            --bg-color: #0f0f12;
+            --panel-bg: #18181c;
+            --border-color: #2a2a33;
+            --text-color: #e1e1e6;
+            --accent-primary: #00b4d8;
+            --accent-secondary: #f72585;
+            --warning-orange: #ff9f1c;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 15px;
+            display: flex;
+            height: 100vh;
+            box-sizing: border-box;
+            gap: 15px;
+            overflow: hidden;
+        }
+
+        .control-panel {
+            width: 540px;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 15px;
+            overflow-y: auto;
+            flex-shrink: 0;
+        }
+
+        .viewport-container {
+            width: 960px;
+            flex-grow: 0;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            background: #121215;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 15px;
+            box-sizing: border-box;
+            height: 100%;
+        }
+
+        h2, h3 { margin-top: 0; color: #fff; font-size: 0.95rem; border-bottom: 1px solid var(--border-color); padding-bottom: 5px; }
+        
+        .section {
+            background: rgba(255,255,255,0.015);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+
+        .section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 0.85rem;
+        }
+
+        .section-content { margin-top: 8px; }
+        .collapsed { display: none; }
+
+        .control-group {
+            margin-bottom: 6px;
+            font-size: 0.75rem;
+        }
+
+        label { display: flex; justify-content: space-between; margin-bottom: 2px; }
+        input[type="range"] { width: 100%; accent-color: var(--accent-primary); }
+        select, input[type="text"] { width: 100%; background: #222; color: #fff; border: 1px solid var(--border-color); padding: 3px; border-radius: 4px; font-size: 0.75rem; }
+
+        .visualizer-group {
+            width: 100%;
+            background: #08080a;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 8px;
+            box-sizing: border-box;
+            margin-top: 6px;
+        }
+        #spectrumCanvas {
+            width: 100%;
+            height: 100px;
+            display: block;
+        }
+        #bandRangeBar {
+            position: relative;
+            width: 100%;
+            height: 16px;
+            background: #111;
+            margin-top: 6px;
+            border-radius: 3px;
+        }
+        .band-range-segment {
+            position: absolute;
+            height: 100%;
+            top: 0;
+            opacity: 0.85;
+            border-bottom: 3px solid;
+            font-size: 8px;
+            color: #fff;
+            text-align: center;
+            line-height: 14px;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
+        .render-viewport {
+            position: relative;
+            flex-grow: 1;
+            background: #000;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        #camVideo, #renderCanvas {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 150%;
+            height: 150%;
+            object-fit: cover;
+        }
+        #camVideo { z-index: 1; display: none; }
+        #renderCanvas { z-index: 2; pointer-events: none; background: transparent; }
+
+        .audio-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .tempo-cluster {
+            display: inline-flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 4px;
+            background: #141418;
+            border: 1px solid var(--border-color);
+            padding: 3px 6px;
+            border-radius: 4px;
+        }
+
+        .save-settings-row {
+            width: 100%;
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 3px;
+        }
+
+        .save-settings-btn {
+            padding: 3px 8px;
+            font-size: 0.7rem;
+            background: #2b9348;
+            color: #fff;
+        }
+        .save-settings-btn:hover {
+            background: #237a3b;
+        }
+
+        .import-config-btn {
+            background: #4ea8de;
+            color: #000;
+        }
+        .import-config-btn:hover {
+            background: #3a8ec2;
+        }
+
+        #bpmBox {
+            width: 68px;
+            text-align: right;
+            font-family: monospace;
+            font-weight: bold;
+            color: #fff;
+            background: #202027;
+            border: 1px solid #3a3a46;
+            padding: 3px 5px;
+            border-radius: 3px;
+            font-size: 0.75rem;
+        }
+
+        .bpm-unit-tag {
+            font-size: 0.65rem;
+            color: #aaa;
+            font-weight: bold;
+        }
+
+        .bpm-plus-ring {
+            width: 22px;
+            height: 22px;
+            padding: 0;
+            border-radius: 50%;
+            background: transparent;
+            border: 2px solid #ff2a2a;
+            color: #ff2a2a;
+            font-size: 0.9rem;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 900;
+        }
+        .bpm-plus-ring:hover {
+            background: rgba(255, 42, 42, 0.15);
+        }
+
+        .bpm-minus-solid {
+            width: 22px;
+            height: 22px;
+            padding: 0;
+            border-radius: 50%;
+            background: #ff2a2a;
+            border: none;
+            color: #ffffff;
+            font-size: 0.95rem;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 900;
+        }
+        .bpm-minus-solid:hover {
+            background: #d91e1e;
+        }
+
+        .find-tempo-btn {
+            padding: 4px 8px;
+            font-size: 0.72rem;
+            background: var(--accent-primary);
+            color: #000;
+        }
+
+        button {
+            background: var(--accent-primary);
+            color: #000;
+            border: none;
+            padding: 6px 12px;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.8rem;
+        }
+        button:hover { background: #0096b4; }
+        
+        .checkbox-row { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; margin-top: 4px; justify-content: flex-start; }
+        .band-row { border-left: 4px solid; padding: 8px; margin-bottom: 8px; border-radius: 0 6px 6px 0; background: transparent !important; }
+        .band-header-row { display: flex; align-items: center; justify-content: flex-start; gap: 6px; margin-bottom: 4px; font-size: 0.8rem; }
+        .slot-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-size: 0.75rem; }
+
+        .dsp-top-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            padding: 4px 6px;
+            background: rgba(255,255,255,0.03);
+            border-radius: 4px;
+            font-size: 0.75rem;
+        }
+        .tempo-sync-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            color: #fff;
+            margin: 0;
+        }
+
+        .knob-container {
+            display: flex;
+            justify-content: space-between;
+            gap: 6px;
+            margin-top: 6px;
+        }
+        .knob-unit {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            flex: 1;
+            padding: 3px;
+            position: relative;
+        }
+        .knob {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: #18181c;
+            border: 2px solid #444;
+            position: relative;
+            cursor: pointer;
+            outline: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: none;
+        }
+        .knob-outer-ring {
+            position: absolute;
+            width: 56px;
+            height: 56px;
+            top: -6px;
+            left: -6px;
+            pointer-events: none;
+            overflow: visible;
+        }
+        .knob-face {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .knob-dial {
+            position: absolute;
+            width: 2px;
+            height: 50%;
+            top: 0;
+            left: calc(50% - 1px);
+            transform-origin: bottom center;
+            transform: rotate(0deg);
+        }
+        .knob-tick {
+            display: block;
+            width: 2px;
+            height: 10px;
+            background: #fff;
+            border-radius: 1px;
+        }
+        .knob-num {
+            font-size: 9px;
+            color: #fff;
+            background: rgba(0,0,0,0.6);
+            padding: 1px 3px;
+            border-radius: 3px;
+            z-index: 2;
+            margin-top: 4px;
+        }
+        .knob-label {
+            font-size: 9px;
+            margin-top: 2px;
+            text-align: center;
+            color: #ccc;
+            font-weight: bold;
+        }
+
+        .sync-stepper-box {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 58px;
+            padding: 2px;
+            border-radius: 6px;
+            border: 1px solid #444;
+            background: #141419;
+        }
+        .sync-stepper-btns {
+            display: flex;
+            gap: 3px;
+            margin-top: 2px;
+        }
+        .sync-step-btn {
+            padding: 1px 6px;
+            font-size: 10px;
+            line-height: 1.2;
+            border-radius: 3px;
+            background: #2a2a35;
+            color: #fff;
+        }
+        .sync-step-btn:hover {
+            background: var(--accent-primary);
+            color: #000;
+        }
+        .sync-note-name {
+            font-size: 9px;
+            font-weight: bold;
+            color: #fff;
+            margin-top: 2px;
+            text-align: center;
+        }
+        .sync-ms-val {
+            font-size: 8px;
+            color: var(--warning-orange);
+            font-family: monospace;
+            margin-top: 1px;
+            text-align: center;
+        }
+
+        .layer-controls-grid {
+            display: flex;
+            justify-content: space-between;
+            gap: 4px;
+            margin: 8px 0;
+        }
+        .layer-control-item {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .layer-control-item.pair-1-right { margin-right: 12px; }
+        .layer-control-item.pair-2-left { margin-left: 12px; }
+
+        .anchor-grid-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 2px 0;
+        }
+        .anchor-square-box {
+            width: 44px;
+            height: 44px;
+            background: #18181c;
+            border: 2px solid var(--accent-primary);
+            position: relative;
+            border-radius: 4px;
+        }
+        .anchor-radio {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            margin: 0;
+            cursor: pointer;
+        }
+        .anchor-radio.top-left { top: 3px; left: 3px; }
+        .anchor-radio.top-right { top: 3px; right: 3px; }
+        .anchor-radio.center { top: calc(50% - 5px); left: calc(50% - 5px); }
+        .anchor-radio.bottom-left { bottom: 3px; left: 3px; }
+        .anchor-radio.bottom-right { bottom: 3px; right: 3px; }
+
+        .recursive-module {
+            background: rgba(0,0,0,0.2);
+            border: 1px solid var(--border-color);
+            border-radius: 5px;
+            padding: 8px;
+            margin-top: 6px;
+            font-size: 0.75rem;
+        }
+        .row-flex {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+        .mod-dice-row {
+            display: flex;
+            justify-content: space-around;
+            gap: 10px;
+            margin: 6px 0;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- CONTROL PANEL -->
+    <div class="control-panel">
+        <h2>Audio & Compositor Engine</h2>
+        
+        <div class="audio-controls">
+            <input type="file" id="audioFile" accept="audio/*" style="display:none">
+            <input type="file" id="configFileInput" accept=".txt,text/plain" style="display:none" onchange="handleImportConfigFile(event)">
+            <button onclick="document.getElementById('audioFile').click()">Load Track</button>
+            <button id="playBtn" disabled>Play / Pause</button>
+            <div class="tempo-cluster">
+                <input type="text" id="bpmBox" value="120.00" aria-label="Guessed Tempo BPM" oninput="handleBpmBoxInput(this.value)">
+                <span class="bpm-unit-tag">BPM</span>
+                <button type="button" class="bpm-plus-ring" title="Increase Tempo +1 BPM" onclick="adjustBpmWhole(1)">+</button>
+                <button type="button" class="bpm-minus-solid" title="Decrease Tempo -1 BPM" onclick="adjustBpmWhole(-1)">-</button>
+                <button type="button" class="find-tempo-btn" onclick="runTempoScan()">find Tempo</button>
+                <div class="save-settings-row">
+                    <button type="button" class="save-settings-btn" onclick="saveSettingsConfig()">Save Settings</button>
+                </div>
+            </div>
+            <button onclick="resetSession()" style="background: #e76f51; color: #fff;">Session Reset</button>
+            <button type="button" class="import-config-btn" onclick="document.getElementById('configFileInput').click()">Import Config</button>
+        </div>
+
+        <!-- MOBILE EFFICIENCY TOGGLES -->
+        <div class="section">
+            <div class="section-header" onclick="toggleSection('perfSection')">
+                <span>Mobile Efficiency Toggles (ON = Efficient)</span>
+                <span id="perfSectionArrow">▼</span>
+            </div>
+            <div id="perfSection" class="section-content">
+                <label class="checkbox-row">
+                    <input type="checkbox" id="lowDensityToggle" checked onchange="resizeCanvases()">
+                    <span>Low Pixel Density (0.75x &lt; 1.5)</span>
+                </label>
+                <label class="checkbox-row">
+                    <input type="checkbox" id="bypassRecursiveToggle" checked>
+                    <span>Turn Off Recursive Effects When Unused</span>
+                </label>
+                <label class="checkbox-row">
+                    <input type="checkbox" id="gpuBlendToggle" checked>
+                    <span>Hardware-Accelerated Blend Modes (GPU)</span>
+                </label>
+                <label class="checkbox-row">
+                    <input type="checkbox" id="fastPixelLoopToggle" checked>
+                    <span>Fast Pixel Loop (Hoisted / Fast Clamping)</span>
+                </label>
+                <label class="checkbox-row">
+                    <input type="checkbox" id="ecoModeToggle" onchange="applyEcoModeSettings()">
+                    <span>Mobile Eco Mode (Buffer Reuse, 1024 FFT, 30fps Cap)</span>
+                </label>
+            </div>
+        </div>
+
+        <!-- CAMERA BACKGROUND LAYER SECTION -->
+        <div class="section">
+            <div class="section-header" onclick="toggleSection('camSection')">
+                <span>Camera Background Layer</span>
+                <input type="checkbox" id="enableCam" onchange="toggleCamera(this.checked)" onclick="event.stopPropagation()">
+            </div>
+            <div id="camSection" class="section-content collapsed">
+                <div class="control-group">
+                    <label>Camera Source</label>
+                    <select id="camSource" onchange="initCamera()"></select>
+                </div>
+                <div class="control-group">
+                    <label>Cam Opacity: <span id="camOpacityVal">100.00%</span></label>
+                    <input type="range" id="camOpacity" min="0" max="100" value="100" oninput="document.getElementById('camOpacityVal').innerText=parseFloat(this.value).toFixed(2)+'%'; document.getElementById('camVideo').style.opacity = this.value/100;">
+                </div>
+            </div>
+        </div>
+
+        <!-- 6 IMAGE SLOTS MANAGER -->
+        <div class="section">
+            <div class="section-header" onclick="toggleSection('imageSlotsSection')">
+                <span>6 Image Slots (5 Bands + Idle)</span>
+                <span id="imageSlotsSectionArrow">▼</span>
+            </div>
+            <div id="imageSlotsSection" class="section-content">
+                <div class="slot-row"><label>Idle Image:</label> <input type="file" accept="image/*" onchange="loadSlotImage(0, event)"></div>
+                <div class="slot-row"><label>Band 1 (Kick - Red):</label> <span id="slotLabel1" style="font-size:0.7rem; color:#aaa;">IMG/19033.png</span> <input type="file" accept="image/*" onchange="loadSlotImage(1, event)" style="width:110px"></div>
+                <div class="slot-row"><label>Band 2 (Snare - Blue):</label> <span id="slotLabel2" style="font-size:0.7rem; color:#aaa;">IMG/19028.png</span> <input type="file" accept="image/*" onchange="loadSlotImage(2, event)" style="width:110px"></div>
+                <div class="slot-row"><label>Band 3 (Clap - Yellow):</label> <span id="slotLabel3" style="font-size:0.7rem; color:#aaa;">IMG/19029.png</span> <input type="file" accept="image/*" onchange="loadSlotImage(3, event)" style="width:110px"></div>
+                <div class="slot-row"><label>Band 4 (Hat - Green):</label> <span id="slotLabel4" style="font-size:0.7rem; color:#aaa;">IMG/19030.png</span> <input type="file" accept="image/*" onchange="loadSlotImage(4, event)" style="width:110px"></div>
+                <div class="slot-row"><label>Band 5 (Misc - Purple):</label> <span id="slotLabel5" style="font-size:0.7rem; color:#aaa;">IMG/19031.png</span> <input type="file" accept="image/*" onchange="loadSlotImage(5, event)" style="width:110px"></div>
+            </div>
+        </div>
+
+        <!-- SPECTRUM SECTION -->
+        <div class="section">
+            <div class="section-header" onclick="toggleSection('spectrumSection')">
+                <span>Spectrum Analyzer & Band Ranges (0Hz - Max Freq)</span>
+                <span>▼</span>
+            </div>
+            <div id="spectrumSection" class="section-content">
+                <div class="visualizer-group">
+                    <canvas id="spectrumCanvas"></canvas>
+                    <div id="bandRangeBar"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 5-BAND DSP DUAL DIAL ENGINE -->
+        <div class="section">
+            <div class="section-header" onclick="toggleSection('dspSection')">
+                <span>5-Band DSP & Cooldown Engine</span>
+                <span>▼</span>
+            </div>
+            <div id="dspSection" class="section-content">
+                <div class="dsp-top-bar">
+                    <span>DSP Frequency Bands</span>
+                    <label class="tempo-sync-label">
+                        <input type="checkbox" id="tempoSyncToggle" onchange="toggleTempoSync(this.checked)">
+                        <span>Tempo Sync</span>
+                    </label>
+                </div>
+                <div id="bandsContainer"></div>
+            </div>
+        </div>
+
+        <!-- SECTION 1: NEW IMAGE LAYER -->
+        <div class="section">
+            <div class="section-header" onclick="toggleSection('newTriggerSection')">
+                <span>1. New Image Layer Controls</span>
+                <input type="checkbox" id="enableNewLayer" checked onclick="event.stopPropagation()">
+            </div>
+            <div id="newTriggerSection" class="section-content">
+                <div class="control-group">
+                    <label>Opacity: <span id="newOpacityVal">100.00%</span></label>
+                    <input type="range" id="newOpacity" min="0" max="100" value="100" oninput="document.getElementById('newOpacityVal').innerText=parseFloat(this.value).toFixed(2)+'%'">
+                </div>
+                <div class="control-group">
+                    <label>Placement</label>
+                    <select id="newPlacement">
+                        <option value="top">Top</option>
+                        <option value="bottom">Bottom</option>
+                        <option value="alternate">Alternate</option>
+                        <option value="minivan">MiniVan [2F&3R]</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label>Blending Mode</label>
+                    <select id="newBlend" onchange="checkBlendMode('newBlend', 'newDialGroup')">
+                        <option value="source-over">Normal</option>
+                        <option value="lighter">Add</option>
+                        <option value="screen">Screen</option>
+                        <option value="difference">Difference</option>
+                        <option value="lighten">Lighten / Max</option>
+                    </select>
+                </div>
+                <div class="control-group" id="newDialGroup" style="display:none;">
+                    <label>Blend Modifier Dial: <span id="newDialVal">32.00</span></label>
+                    <input type="range" id="newDial" min="1" max="128" value="32" oninput="document.getElementById('newDialVal').innerText=parseFloat(this.value).toFixed(2)">
+                </div>
+
+                <div class="layer-controls-grid">
+                    <div class="layer-control-item">
+                        <div class="knob" id="newPosXKnob" data-val="0" tabindex="0" role="slider" aria-label="New Placement X" aria-valuemin="-500" aria-valuemax="500" aria-valuestep="1" data-prop="newPosX" data-accent="var(--warning-orange)">
+                            <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:var(--warning-orange)"></span></div></div>
+                        </div>
+                        <span class="knob-num" id="newPosXNum">0.00</span>
+                        <div class="knob-label">Place X</div>
+                    </div>
+
+                    <div class="layer-control-item">
+                        <div class="knob" id="newPosYKnob" data-val="0" tabindex="0" role="slider" aria-label="New Placement Y" aria-valuemin="-500" aria-valuemax="500" aria-valuestep="1" data-prop="newPosY" data-accent="var(--warning-orange)">
+                            <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:var(--warning-orange)"></span></div></div>
+                        </div>
+                        <span class="knob-num" id="newPosYNum">0.00</span>
+                        <div class="knob-label">Place Y</div>
+                    </div>
+
+                    <div class="layer-control-item pair-1-right">
+                        <div class="knob" id="newScaleKnob" data-val="75" tabindex="0" role="slider" aria-label="New Scale" aria-valuemin="0" aria-valuemax="150" aria-valuestep="1" data-prop="newScale" data-accent="var(--accent-primary)">
+                            <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:var(--accent-primary)"></span></div></div>
+                        </div>
+                        <span class="knob-num" id="newScaleNum">100.00</span>
+                        <div class="knob-label">Scale</div>
+                    </div>
+
+                    <div class="layer-control-item">
+                        <div class="anchor-square-box" id="newAnchorGrid">
+                            <input type="radio" name="newAnchorGridRadio" class="anchor-radio top-left" value="top-left" onchange="updateNewAnchorGrid(this.value)">
+                            <input type="radio" name="newAnchorGridRadio" class="anchor-radio top-right" value="top-right" onchange="updateNewAnchorGrid(this.value)">
+                            <input type="radio" name="newAnchorGridRadio" class="anchor-radio center" value="center" checked onchange="updateNewAnchorGrid(this.value)">
+                            <input type="radio" name="newAnchorGridRadio" class="anchor-radio bottom-left" value="bottom-left" onchange="updateNewAnchorGrid(this.value)">
+                            <input type="radio" name="newAnchorGridRadio" class="anchor-radio bottom-right" value="bottom-right" onchange="updateNewAnchorGrid(this.value)">
+                        </div>
+                        <div class="knob-label" id="newAnchorGridLabel">Center</div>
+                        <input type="hidden" id="newAnchorVal" value="center">
+                    </div>
+
+                    <div class="layer-control-item pair-2-left">
+                        <div class="knob" id="newRotKnob" data-val="0" tabindex="0" role="slider" aria-label="New Rotation" aria-valuemin="-1000000" aria-valuemax="1000000" aria-valuestep="1" data-prop="newRot" data-accent="var(--accent-secondary)">
+                            <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:var(--accent-secondary)"></span></div></div>
+                        </div>
+                        <span class="knob-num" id="newRotNum">0.00</span>
+                        <div class="knob-label">Rotation</div>
+                    </div>
+
+                    <div class="layer-control-item">
+                        <div class="anchor-square-box" id="newPivotGrid">
+                            <input type="radio" name="newPivotGridRadio" class="anchor-radio top-left" value="top-left" onchange="updateNewPivotGrid(this.value)">
+                            <input type="radio" name="newPivotGridRadio" class="anchor-radio top-right" value="top-right" onchange="updateNewPivotGrid(this.value)">
+                            <input type="radio" name="newPivotGridRadio" class="anchor-radio center" value="center" checked onchange="updateNewPivotGrid(this.value)">
+                            <input type="radio" name="newPivotGridRadio" class="anchor-radio bottom-left" value="bottom-left" onchange="updateNewPivotGrid(this.value)">
+                            <input type="radio" name="newPivotGridRadio" class="anchor-radio bottom-right" value="bottom-right" onchange="updateNewPivotGrid(this.value)">
+                        </div>
+                        <div class="knob-label" id="newPivotGridLabel">Center</div>
+                        <input type="hidden" id="newPivotVal" value="center">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SECTION 2: RETRIGGER IMAGE LAYER -->
+        <div class="section">
+            <div class="section-header" onclick="toggleSection('retriggerSection')">
+                <span>2. Retrigger Image Layer Controls</span>
+                <input type="checkbox" id="enableRetrigger" checked onclick="event.stopPropagation()">
+            </div>
+            <div id="retriggerSection" class="section-content">
+                <div class="control-group">
+                    <label>Opacity: <span id="retOpacityVal">100.00%</span></label>
+                    <input type="range" id="retOpacity" min="0" max="100" value="100" oninput="document.getElementById('retOpacityVal').innerText=parseFloat(this.value).toFixed(2)+'%'">
+                </div>
+                <div class="control-group">
+                    <label>Placement (Follows New X/Y)</label>
+                    <select id="retPlacement">
+                        <option value="top">Top</option>
+                        <option value="bottom">Bottom</option>
+                        <option value="alternate">Alternate</option>
+                        <option value="minivan">MiniVan [2F&3R]</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label>Blending Mode</label>
+                    <select id="retBlend" onchange="checkBlendMode('retBlend', 'retDialGroup')">
+                        <option value="source-over">Normal</option>
+                        <option value="lighter">Add</option>
+                        <option value="screen">Screen</option>
+                        <option value="difference">Difference</option>
+                        <option value="lighten">Lighten / Max</option>
+                    </select>
+                </div>
+                <div class="control-group" id="retDialGroup" style="display:none;">
+                    <label>Blend Modifier Dial: <span id="retDialVal">32.00</span></label>
+                    <input type="range" id="retDial" min="1" max="128" value="32" oninput="document.getElementById('retDialVal').innerText=parseFloat(this.value).toFixed(2)">
+                </div>
+
+                <div class="layer-controls-grid">
+                    <div class="layer-control-item pair-1-right">
+                        <div class="knob" id="retScaleKnob" data-val="75" tabindex="0" role="slider" aria-label="Ret Scale" aria-valuemin="0" aria-valuemax="150" aria-valuestep="1" data-prop="retScale" data-accent="var(--accent-primary)">
+                            <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:var(--accent-primary)"></span></div></div>
+                        </div>
+                        <span class="knob-num" id="retScaleNum">100.00</span>
+                        <div class="knob-label">Scale</div>
+                    </div>
+
+                    <div class="layer-control-item">
+                        <div class="anchor-square-box" id="retAnchorGrid">
+                            <input type="radio" name="retAnchorGridRadio" class="anchor-radio top-left" value="top-left" onchange="updateRetAnchorGrid(this.value)">
+                            <input type="radio" name="retAnchorGridRadio" class="anchor-radio top-right" value="top-right" onchange="updateRetAnchorGrid(this.value)">
+                            <input type="radio" name="retAnchorGridRadio" class="anchor-radio center" value="center" checked onchange="updateRetAnchorGrid(this.value)">
+                            <input type="radio" name="retAnchorGridRadio" class="anchor-radio bottom-left" value="bottom-left" onchange="updateRetAnchorGrid(this.value)">
+                            <input type="radio" name="retAnchorGridRadio" class="anchor-radio bottom-right" value="bottom-right" onchange="updateRetAnchorGrid(this.value)">
+                        </div>
+                        <div class="knob-label" id="retAnchorGridLabel">Center</div>
+                        <input type="hidden" id="retAnchorVal" value="center">
+                    </div>
+
+                    <div class="layer-control-item pair-2-left">
+                        <div class="knob" id="retRotKnob" data-val="0" tabindex="0" role="slider" aria-label="Ret Rotation" aria-valuemin="-1000000" aria-valuemax="1000000" aria-valuestep="1" data-prop="retRot" data-accent="var(--accent-secondary)">
+                            <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:var(--accent-secondary)"></span></div></div>
+                        </div>
+                        <span class="knob-num" id="retRotNum">0.00</span>
+                        <div class="knob-label">Rotation</div>
+                    </div>
+
+                    <div class="layer-control-item">
+                        <div class="anchor-square-box" id="retPivotGrid">
+                            <input type="radio" name="retPivotGridRadio" class="anchor-radio top-left" value="top-left" onchange="updateRetPivotGrid(this.value)">
+                            <input type="radio" name="retPivotGridRadio" class="anchor-radio top-right" value="top-right" onchange="updateRetPivotGrid(this.value)">
+                            <input type="radio" name="retPivotGridRadio" class="anchor-radio center" value="center" checked onchange="updateRetPivotGrid(this.value)">
+                            <input type="radio" name="retPivotGridRadio" class="anchor-radio bottom-left" value="bottom-left" onchange="updateRetPivotGrid(this.value)">
+                            <input type="radio" name="retPivotGridRadio" class="anchor-radio bottom-right" value="bottom-right" onchange="updateRetPivotGrid(this.value)">
+                        </div>
+                        <div class="knob-label" id="retPivotGridLabel">Center</div>
+                        <input type="hidden" id="retPivotVal" value="center">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SECTION 3: OLD IMAGE LAYER & RECURSIVE PROCESSING -->
+        <div class="section">
+            <div class="section-header" onclick="toggleSection('oldImageSection')">
+                <span>3. Old Image Layer Controls (Recursive Feedback)</span>
+                <input type="checkbox" id="enableOldLayer" checked onclick="event.stopPropagation()">
+            </div>
+            <div id="oldImageSection" class="section-content">
+                <div class="control-group">
+                    <label>Opacity: <span id="oldOpacityVal">100.00%</span></label>
+                    <input type="range" id="oldOpacity" min="0" max="100" value="100" oninput="document.getElementById('oldOpacityVal').innerText=parseFloat(this.value).toFixed(2)+'%'">
+                </div>
+                <div class="control-group">
+                    <label>Blending Mode</label>
+                    <select id="oldBlend" onchange="checkBlendMode('oldBlend', 'oldDialGroup')">
+                        <option value="source-over">Normal</option>
+                        <option value="lighter">Add</option>
+                        <option value="screen">Screen</option>
+                        <option value="difference">Difference</option>
+                        <option value="lighten">Lighten / Max</option>
+                    </select>
+                </div>
+                <div class="control-group" id="oldDialGroup" style="display:none;">
+                    <label>Blend Modifier Dial: <span id="oldDialVal">32.00</span></label>
+                    <input type="range" id="oldDial" min="1" max="128" value="32" oninput="document.getElementById('oldDialVal').innerText=parseFloat(this.value).toFixed(2)">
+                </div>
+
+                <div class="layer-controls-grid">
+                    <div class="layer-control-item">
+                        <div class="knob" id="oldPosXKnob" data-val="0" tabindex="0" role="slider" aria-label="Old Placement X" aria-valuemin="-500" aria-valuemax="500" aria-valuestep="1" data-prop="oldPosX" data-accent="var(--warning-orange)">
+                            <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:var(--warning-orange)"></span></div></div>
+                        </div>
+                        <span class="knob-num" id="oldPosXNum">0.00</span>
+                        <div class="knob-label">Place X</div>
+                    </div>
+
+                    <div class="layer-control-item">
+                        <div class="knob" id="oldPosYKnob" data-val="0" tabindex="0" role="slider" aria-label="Old Placement Y" aria-valuemin="-500" aria-valuemax="500" aria-valuestep="1" data-prop="oldPosY" data-accent="var(--warning-orange)">
+                            <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:var(--warning-orange)"></span></div></div>
+                        </div>
+                        <span class="knob-num" id="oldPosYNum">0.00</span>
+                        <div class="knob-label">Place Y</div>
+                    </div>
+
+                    <div class="layer-control-item pair-1-right">
+                        <div class="knob" id="oldScaleKnob" data-val="75" tabindex="0" role="slider" aria-label="Old Non-Linear Scale" aria-valuemin="0" aria-valuemax="150" aria-valuestep="1" data-prop="oldScale" data-accent="var(--accent-primary)">
+                            <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:var(--accent-primary)"></span></div></div>
+                        </div>
+                        <span class="knob-num" id="oldScaleNum">100.00</span>
+                        <div class="knob-label">Non-Linear Scale</div>
+                    </div>
+
+                    <div class="layer-control-item">
+                        <div class="anchor-square-box" id="oldAnchorGrid">
+                            <input type="radio" name="oldAnchorGridRadio" class="anchor-radio top-left" value="top-left" onchange="updateOldAnchorGrid(this.value)">
+                            <input type="radio" name="oldAnchorGridRadio" class="anchor-radio top-right" value="top-right" onchange="updateOldAnchorGrid(this.value)">
+                            <input type="radio" name="oldAnchorGridRadio" class="anchor-radio center" value="center" checked onchange="updateOldAnchorGrid(this.value)">
+                            <input type="radio" name="oldAnchorGridRadio" class="anchor-radio bottom-left" value="bottom-left" onchange="updateOldAnchorGrid(this.value)">
+                            <input type="radio" name="oldAnchorGridRadio" class="anchor-radio bottom-right" value="bottom-right" onchange="updateOldAnchorGrid(this.value)">
+                        </div>
+                        <div class="knob-label" id="oldAnchorGridLabel">Center</div>
+                        <input type="hidden" id="oldAnchorVal" value="center">
+                    </div>
+
+                    <div class="layer-control-item pair-2-left">
+                        <div class="knob" id="oldRotKnob" data-val="0" tabindex="0" role="slider" aria-label="Old Rotation" aria-valuemin="-1000000" aria-valuemax="1000000" aria-valuestep="1" data-prop="oldRot" data-accent="var(--accent-secondary)">
+                            <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:var(--accent-secondary)"></span></div></div>
+                        </div>
+                        <span class="knob-num" id="oldRotNum">0.00</span>
+                        <div class="knob-label">Rotation</div>
+                    </div>
+
+                    <div class="layer-control-item">
+                        <div class="anchor-square-box" id="oldPivotGrid">
+                            <input type="radio" name="oldPivotGridRadio" class="anchor-radio top-left" value="top-left" onchange="updateOldPivotGrid(this.value)">
+                            <input type="radio" name="oldPivotGridRadio" class="anchor-radio top-right" value="top-right" onchange="updateOldPivotGrid(this.value)">
+                            <input type="radio" name="oldPivotGridRadio" class="anchor-radio center" value="center" checked onchange="updateOldPivotGrid(this.value)">
+                            <input type="radio" name="oldPivotGridRadio" class="anchor-radio bottom-left" value="bottom-left" onchange="updateOldPivotGrid(this.value)">
+                            <input type="radio" name="oldPivotGridRadio" class="anchor-radio bottom-right" value="bottom-right" onchange="updateOldPivotGrid(this.value)">
+                        </div>
+                        <div class="knob-label" id="oldPivotGridLabel">Center</div>
+                        <input type="hidden" id="oldPivotVal" value="center">
+                    </div>
+                </div>
+
+                <!-- RECURSIVE IMAGE PROCESSING SECTION -->
+                <h3 style="margin-top: 15px;">Recursive Image Processing</h3>
+                
+                <div class="recursive-module">
+                    <div class="row-flex" style="justify-content: space-between;">
+                        <label><input type="checkbox" id="mod1Toggle"> <strong>UV Chromatic Aberration (Scale)</strong></label>
+                        <button onclick="resetRecursiveModule(1)" style="padding:2px 6px; font-size:9px;">Reset</button>
+                    </div>
+                    <div class="row-flex">
+                        <label><input type="checkbox" id="uvScaleToggle"> Chromatic UV Splitting</label>
+                        <label><input type="checkbox" id="uvScaleExp"> Exponent</label>
+                    </div>
+                    <div class="mod-dice-row">
+                        <div class="layer-control-item">
+                            <div class="anchor-square-box" id="mod1AnchorGrid">
+                                <input type="radio" name="mod1AnchorGridRadio" class="anchor-radio top-left" value="top-left" onchange="updateModDice('mod1Anchor', this.value)">
+                                <input type="radio" name="mod1AnchorGridRadio" class="anchor-radio top-right" value="top-right" onchange="updateModDice('mod1Anchor', this.value)">
+                                <input type="radio" name="mod1AnchorGridRadio" class="anchor-radio center" value="center" checked onchange="updateModDice('mod1Anchor', this.value)">
+                                <input type="radio" name="mod1AnchorGridRadio" class="anchor-radio bottom-left" value="bottom-left" onchange="updateModDice('mod1Anchor', this.value)">
+                                <input type="radio" name="mod1AnchorGridRadio" class="anchor-radio bottom-right" value="bottom-right" onchange="updateModDice('mod1Anchor', this.value)">
+                            </div>
+                            <div class="knob-label" id="mod1AnchorLabel">RGB Scale Anchor: Center</div>
+                            <input type="hidden" id="mod1AnchorVal" value="center">
+                        </div>
+                        <div class="layer-control-item">
+                            <div class="anchor-square-box" id="mod1PivotGrid">
+                                <input type="radio" name="mod1PivotGridRadio" class="anchor-radio top-left" value="top-left" onchange="updateModDice('mod1Pivot', this.value)">
+                                <input type="radio" name="mod1PivotGridRadio" class="anchor-radio top-right" value="top-right" onchange="updateModDice('mod1Pivot', this.value)">
+                                <input type="radio" name="mod1PivotGridRadio" class="anchor-radio center" value="center" checked onchange="updateModDice('mod1Pivot', this.value)">
+                                <input type="radio" name="mod1PivotGridRadio" class="anchor-radio bottom-left" value="bottom-left" onchange="updateModDice('mod1Pivot', this.value)">
+                                <input type="radio" name="mod1PivotGridRadio" class="anchor-radio bottom-right" value="bottom-right" onchange="updateModDice('mod1Pivot', this.value)">
+                            </div>
+                            <div class="knob-label" id="mod1PivotLabel">RGB Scale Pivot: Center</div>
+                            <input type="hidden" id="mod1PivotVal" value="center">
+                        </div>
+                    </div>
+                    <div class="row-flex">
+                        <input type="text" id="uvNum00" value="0.00" style="width:50px">
+                        <select id="uvSign00" style="width:45px"><option>+</option><option>×</option><option>-</option><option>÷</option></select>
+                        <input type="text" id="uvNum01" value="0.00" style="width:50px">
+                        <select id="uvSign01" style="width:45px"><option>+</option><option>×</option><option>-</option><option>÷</option></select>
+                        <input type="text" id="uvNum02" value="0.00" style="width:50px">
+                        <select id="uvSign02" style="width:45px"><option>+</option><option>×</option><option>-</option><option>÷</option></select>
+                    </div>
+                </div>
+
+                <div class="recursive-module">
+                    <div class="row-flex" style="justify-content: space-between;">
+                        <label><input type="checkbox" id="mod2Toggle"> <strong>UV Chromatic Aberration (Rotation)</strong></label>
+                        <button onclick="resetRecursiveModule(2)" style="padding:2px 6px; font-size:9px;">Reset</button>
+                    </div>
+                    <div class="row-flex">
+                        <label><input type="checkbox" id="uvRotToggle"> UV Rot Split</label>
+                        <label><input type="checkbox" id="uvRotExp"> Exponent</label>
+                    </div>
+                    <div class="mod-dice-row">
+                        <div class="layer-control-item">
+                            <div class="anchor-square-box" id="mod2AnchorGrid">
+                                <input type="radio" name="mod2AnchorGridRadio" class="anchor-radio top-left" value="top-left" onchange="updateModDice('mod2Anchor', this.value)">
+                                <input type="radio" name="mod2AnchorGridRadio" class="anchor-radio top-right" value="top-right" onchange="updateModDice('mod2Anchor', this.value)">
+                                <input type="radio" name="mod2AnchorGridRadio" class="anchor-radio center" value="center" checked onchange="updateModDice('mod2Anchor', this.value)">
+                                <input type="radio" name="mod2AnchorGridRadio" class="anchor-radio bottom-left" value="bottom-left" onchange="updateModDice('mod2Anchor', this.value)">
+                                <input type="radio" name="mod2AnchorGridRadio" class="anchor-radio bottom-right" value="bottom-right" onchange="updateModDice('mod2Anchor', this.value)">
+                            </div>
+                            <div class="knob-label" id="mod2AnchorLabel">RGB Rot Anchor: Center</div>
+                            <input type="hidden" id="mod2AnchorVal" value="center">
+                        </div>
+                        <div class="layer-control-item">
+                            <div class="anchor-square-box" id="mod2PivotGrid">
+                                <input type="radio" name="mod2PivotGridRadio" class="anchor-radio top-left" value="top-left" onchange="updateModDice('mod2Pivot', this.value)">
+                                <input type="radio" name="mod2PivotGridRadio" class="anchor-radio top-right" value="top-right" onchange="updateModDice('mod2Pivot', this.value)">
+                                <input type="radio" name="mod2PivotGridRadio" class="anchor-radio center" value="center" checked onchange="updateModDice('mod2Pivot', this.value)">
+                                <input type="radio" name="mod2PivotGridRadio" class="anchor-radio bottom-left" value="bottom-left" onchange="updateModDice('mod2Pivot', this.value)">
+                                <input type="radio" name="mod2PivotGridRadio" class="anchor-radio bottom-right" value="bottom-right" onchange="updateModDice('mod2Pivot', this.value)">
+                            </div>
+                            <div class="knob-label" id="mod2PivotLabel">RGB Rot Pivot: Center</div>
+                            <input type="hidden" id="mod2PivotVal" value="center">
+                        </div>
+                    </div>
+                    <div class="row-flex">
+                        <input type="text" id="uvRotNum00" value="0.00" style="width:50px">
+                        <select id="uvRotSign00" style="width:45px"><option>+</option><option>×</option><option>-</option><option>÷</option></select>
+                        <input type="text" id="uvRotNum01" value="0.00" style="width:50px">
+                        <select id="uvRotSign01" style="width:45px"><option>+</option><option>×</option><option>-</option><option>÷</option></select>
+                        <input type="text" id="uvRotNum02" value="0.00" style="width:50px">
+                        <select id="uvRotSign02" style="width:45px"><option>+</option><option>×</option><option>-</option><option>÷</option></select>
+                    </div>
+                </div>
+
+                <div class="recursive-module">
+                    <div class="row-flex" style="justify-content: space-between;">
+                        <label><input type="checkbox" id="mod3Toggle"> <strong>Feedback Equation Processor</strong></label>
+                        <button onclick="resetRecursiveModule(3)" style="padding:2px 6px; font-size:9px;">Reset</button>
+                    </div>
+                    <div class="control-group">
+                        <select id="eqPresetSelect" onchange="loadEqPreset(this.value)">
+                            <option value="none">Presets / Default</option>
+                            <option value="contour">Contour Rings (Fract * Gain)</option>
+                            <option value="advection">Self-Driven UV Advection</option>
+                            <option value="drain">Spiral Vortex Drain</option>
+                        </select>
+                    </div>
+                    <div class="control-group">
+                        <input type="text" id="eqInputBox" value="RGB_new = fract(RGB_old * 1.04);" style="font-family:monospace;">
+                    </div>
+                </div>
+
+                <div class="recursive-module">
+                    <div class="row-flex" style="justify-content: space-between;">
+                        <label><input type="checkbox" id="mod4Toggle"> <strong>Hybrid Glitch & Color Control</strong></label>
+                        <button onclick="resetRecursiveModule(4)" style="padding:2px 6px; font-size:9px;">Reset</button>
+                    </div>
+                    <div class="control-group">
+                        <select id="hybridGrouping">
+                            <option>Pixel Brightness Grouping</option>
+                            <option>Luminosity Value Grouping</option>
+                            <option>Alpha Mask Value Grouping</option>
+                            <option>Atan Curve Mapping</option>
+                        </select>
+                    </div>
+                    <div class="control-group">
+                        <input type="text" id="hybridText" value="UV_new = UV_old + (RGB_old.rg - 0.5) * 0.008;" style="width:100%; font-family:monospace;">
+                    </div>
+                    <div class="row-flex">
+                        <label><input type="checkbox" id="hueToggle" checked> Hue Shift</label>
+                        <label>Sat: <span id="satVal">98.00%</span></label>
+                        <input type="range" id="satDial" min="0" max="100" value="98" oninput="document.getElementById('satVal').innerText=parseFloat(this.value).toFixed(2)+'%'">
+                    </div>
+                </div>
+
+                <div class="recursive-module">
+                    <div class="row-flex" style="justify-content: space-between;">
+                        <label><input type="checkbox" id="mod5Toggle"> <strong>Feedback Equation Processor (Duplicate)</strong></label>
+                        <button onclick="resetRecursiveModule(5)" style="padding:2px 6px; font-size:9px;">Reset</button>
+                    </div>
+                    <div class="control-group">
+                        <select id="eqPresetSelectDup" onchange="loadEqPresetDup(this.value)">
+                            <option value="none">Presets / Default</option>
+                            <option value="contour">Contour Rings</option>
+                            <option value="advection">Self-Driven UV Advection</option>
+                        </select>
+                    </div>
+                    <div class="control-group">
+                        <input type="text" id="eqInputBoxDup" value="RGB_new = RGB_old * 0.94;" style="font-family:monospace;">
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+    </div>
+
+    <!-- VIEWPORT & VISUALS CONTAINER -->
+    <div class="viewport-container">
+        <div class="render-viewport">
+            <video id="camVideo" autoplay playsinline></video>
+            <canvas id="renderCanvas"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const DEFAULT_PRELOAD_TRACK = 'TUNES/GnB_Chili_01.mp3';
+        const NOTE_DIVISIONS = [
+            { label: '64th', denom: 64 },
+            { label: '32nd', denom: 32 },
+            { label: '16th', denom: 16 },
+            { label: '8th', denom: 8 },
+            { label: 'Quarter', denom: 4 },
+            { label: 'Half', denom: 2 }
+        ];
+
+        const DEFAULT_CONFIG_TEXT = `TRACK_PATH=TUNES/GnB_Chili_01.mp3
+$$$ String path to audio track (default TUNES/GnB_Chili_01.mp3) $$$
+MOBILE_EFFICIENCY_SECTION=C
+$$$ C=Collapsed / E=Expanded $$$
+LOW_DENSITY=1
+$$$ 0=Off / 1=On $$$
+BYPASS_RECURSIVE=1
+$$$ 0=Off / 1=On $$$
+GPU_BLEND=1
+$$$ 0=Off / 1=On $$$
+FAST_PIXEL_LOOP=1
+$$$ 0=Off / 1=On $$$
+ECO_MODE=0
+$$$ 0=Off / 1=On $$$
+CAMERA_SECTION=C
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_CAM=0
+$$$ 0=Off / 1=On $$$
+CAM_SOURCE_INDEX=0
+$$$ Integer camera index (0=Camera 1, 1=Camera 2, etc.) $$$
+CAM_OPACITY=100
+$$$ Number 0 to 100 $$$
+IMAGE_SLOTS_SECTION=C
+$$$ C=Collapsed / E=Expanded $$$
+SLOT_0_IDLE=
+$$$ File path or empty string $$$
+SLOT_1_KICK=IMG/19033.png
+$$$ File path $$$
+SLOT_2_SNARE=IMG/19028.png
+$$$ File path $$$
+SLOT_3_CLAP=IMG/19029.png
+$$$ File path $$$
+SLOT_4_HAT=IMG/19030.png
+$$$ File path $$$
+SLOT_5_PERC=IMG/19031.png
+$$$ File path $$$
+SPECTRUM_SECTION=E
+$$$ C=Collapsed / E=Expanded $$$
+DSP_SECTION=C
+$$$ C=Collapsed / E=Expanded $$$
+BAND_1_ENABLED=1
+$$$ 0=Off / 1=On $$$
+BAND_1_LOW=0.00
+$$$ Number 0 to 20000 $$$
+BAND_1_HIGH=980.00
+$$$ Number 0 to 20000 $$$
+BAND_1_THRESHOLD=65.00
+$$$ Number 0 to 100 $$$
+BAND_1_COOLDOWN_NOTE=32nd
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_2_ENABLED=1
+$$$ 0=Off / 1=On $$$
+BAND_2_LOW=1000.00
+$$$ Number 0 to 20000 $$$
+BAND_2_HIGH=2680.00
+$$$ Number 0 to 20000 $$$
+BAND_2_THRESHOLD=30.00
+$$$ Number 0 to 100 $$$
+BAND_2_COOLDOWN_NOTE=Half
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_3_ENABLED=1
+$$$ 0=Off / 1=On $$$
+BAND_3_LOW=2800.00
+$$$ Number 0 to 20000 $$$
+BAND_3_HIGH=5220.00
+$$$ Number 0 to 20000 $$$
+BAND_3_THRESHOLD=36.00
+$$$ Number 0 to 100 $$$
+BAND_3_COOLDOWN_NOTE=16th
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_4_ENABLED=1
+$$$ 0=Off / 1=On $$$
+BAND_4_LOW=5700.00
+$$$ Number 0 to 20000 $$$
+BAND_4_HIGH=8700.00
+$$$ Number 0 to 20000 $$$
+BAND_4_THRESHOLD=40.00
+$$$ Number 0 to 100 $$$
+BAND_4_COOLDOWN_NOTE=16th
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_5_ENABLED=0
+$$$ 0=Off / 1=On $$$
+BAND_5_LOW=8900.00
+$$$ Number 0 to 20000 $$$
+BAND_5_HIGH=12000.00
+$$$ Number 0 to 20000 $$$
+BAND_5_THRESHOLD=50.00
+$$$ Number 0 to 100 $$$
+BAND_5_COOLDOWN_NOTE=8th
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+TEMPO_SYNC=1
+$$$ 0=Off / 1=On $$$
+NEW_LAYER_SECTION=E
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_NEW_LAYER=1
+$$$ 0=Off / 1=On $$$
+NEW_OPACITY=100
+$$$ Number 0 to 100 $$$
+NEW_PLACEMENT=top
+$$$ top / bottom / alternate / minivan $$$
+NEW_BLEND=source-over
+$$$ source-over / lighter / screen / difference / lighten $$$
+NEW_POS_X=0.00
+$$$ Number -500 to 500 $$$
+NEW_POS_Y=95.00
+$$$ Number -500 to 500 $$$
+NEW_SCALE_DISPLAY=37.51
+$$$ Non-linear displayed scale (0 to 150) $$$
+NEW_ANCHOR=center
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+NEW_ROTATION=-0.00
+$$$ Degrees number $$$
+NEW_ROT_PIVOT=center
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+RET_LAYER_SECTION=E
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_RETRIGGER=1
+$$$ 0=Off / 1=On $$$
+RET_OPACITY=67
+$$$ Number 0 to 100 $$$
+RET_PLACEMENT=alternate
+$$$ top / bottom / alternate / minivan $$$
+RET_BLEND=lighten
+$$$ source-over / lighter / screen / difference / lighten $$$
+RET_SCALE_DISPLAY=70.99
+$$$ Non-linear displayed scale (0 to 150) $$$
+RET_ANCHOR=bottom-left
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+RET_ROTATION=12.60
+$$$ Degrees number $$$
+RET_ROT_PIVOT=top-right
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+OLD_LAYER_SECTION=E
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_OLD_LAYER=1
+$$$ 0=Off / 1=On $$$
+OLD_OPACITY=100
+$$$ Number 0 to 100 $$$
+OLD_BLEND=source-over
+$$$ source-over / lighter / screen / difference / lighten $$$
+OLD_POS_X=0.00
+$$$ Number -500 to 500 $$$
+OLD_POS_Y=0.00
+$$$ Number -500 to 500 $$$
+OLD_SCALE_DISPLAY=98.21
+$$$ Non-linear displayed scale (0 to 150) $$$
+OLD_ANCHOR=bottom-left
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+OLD_ROTATION=12.60
+$$$ Degrees number $$$
+OLD_ROT_PIVOT=top-right
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+MOD1_UV_SCALE_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+UV_SCALE_SPLIT_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+UV_SCALE_EXP=0
+$$$ 0=Off / 1=On $$$
+MOD1_ANCHOR=top-left
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+MOD1_PIVOT=top-right
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+UV_NUM_00=-0.001
+$$$ Number string $$$
+UV_SIGN_00=-
+$$$ + / - / × / ÷ $$$
+UV_NUM_01=0.002
+$$$ Number string $$$
+UV_SIGN_01=+
+$$$ + / - / × / ÷ $$$
+UV_NUM_02=0.00
+$$$ Number string $$$
+UV_SIGN_02=+
+$$$ + / - / × / ÷ $$$
+MOD2_UV_ROT_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+UV_ROT_SPLIT_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+UV_ROT_EXP=0
+$$$ 0=Off / 1=On $$$
+MOD2_ANCHOR=bottom-left
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+MOD2_PIVOT=bottom-right
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+UV_ROT_NUM_00=0.001
+$$$ Number string $$$
+UV_ROT_SIGN_00=+
+$$$ + / - / × / ÷ $$$
+UV_ROT_NUM_01=-0.002
+$$$ Number string $$$
+UV_ROT_SIGN_01=+
+$$$ + / - / × / ÷ $$$
+UV_ROT_NUM_02=0.00
+$$$ Number string $$$
+UV_ROT_SIGN_02=+
+$$$ + / - / × / ÷ $$$
+MOD3_FEEDBACK_EQ_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+MOD4_HYBRID_GLITCH_TOGGLE=1
+$$$ 0=Off / 1=On $$$
+HYBRID_GROUPING=Luminosity Value Grouping
+$$$ Pixel Brightness Grouping / Luminosity Value Grouping / Alpha Mask Value Grouping / Atan Curve Mapping $$$
+MOD5_FEEDBACK_EQ_DUP_TOGGLE=0
+$$$ 0=Off / 1=On $$$`;
+
+        const defaultBandsConfig = [
+            { id: 1, name: 'Lows (Kick)', color: '#ff0000', minFreq: 0, maxFreq: 20000, low: 0.00, high: 980.00, threshold: 0.65, cooldown: 33.33, syncStepIdx: 1, thresholdFlashOpacity: 50, enabled: true, lastTriggerTime: 0 },
+            { id: 2, name: 'Mid 1 (Snare)', color: '#0000ff', minFreq: 0, maxFreq: 20000, low: 1000.00, high: 2680.00, threshold: 0.30, cooldown: 33.33, syncStepIdx: 5, thresholdFlashOpacity: 50, enabled: true, lastTriggerTime: 0 },
+            { id: 3, name: 'Mid 2 (Clap/Rim)', color: '#ffcc00', minFreq: 0, maxFreq: 20000, low: 2800.00, high: 5220.00, threshold: 0.36, cooldown: 33.33, syncStepIdx: 2, thresholdFlashOpacity: 50, enabled: true, lastTriggerTime: 0 },
+            { id: 4, name: 'High (Hat)', color: '#00ffcc', minFreq: 0, maxFreq: 20000, low: 5700.00, high: 8700.00, threshold: 0.40, cooldown: 33.33, syncStepIdx: 2, thresholdFlashOpacity: 50, enabled: true, lastTriggerTime: 0 },
+            { id: 5, name: 'Misc (Percussion)', color: '#9900ff', minFreq: 0, maxFreq: 20000, low: 8900.00, high: 12000.00, threshold: 0.50, cooldown: 33.33, syncStepIdx: 3, thresholdFlashOpacity: 50, enabled: false, lastTriggerTime: 0 }
+        ];
+
+        let bandsConfig = JSON.parse(JSON.stringify(defaultBandsConfig));
+        let loadedImages = [null, null, null, null, null, null];
+        let audioCtx, audioAnalyser, audioSource, audioBuffer, isPlaying = false;
+        let transientFlashes = [];
+        let freqDataArray = null;
+        let lastLoopFrameTime = 0;
+        let guessedTempoBpm = 120.00;
+        let isTempoSyncEnabled = false;
+
+        let currentTriggerSlot = 0;
+        let lastTriggerSlot = 0;
+        let placementSequenceCounter = 0;
+
+        const defaultImageFilenames = ['', 'IMG/19033.png', 'IMG/19028.png', 'IMG/19029.png', 'IMG/19030.png', 'IMG/19031.png'];
+
+        function loadDefaultSlotImagesFromPaths(paths) {
+            for (let idx = 0; idx < 6; idx++) {
+                const path = (paths && paths[idx] !== undefined) ? paths[idx] : defaultImageFilenames[idx];
+                const labelEl = document.getElementById('slotLabel' + idx);
+                if (labelEl) labelEl.innerText = path || '(None)';
+                if (!path) {
+                    loadedImages[idx] = null;
+                    continue;
+                }
+                const img = new Image();
+                img.onload = () => { loadedImages[idx] = img; };
+                img.src = path;
+            }
+        }
+
+        let feedbackCanvas = document.createElement('canvas');
+        let feedbackCtx = feedbackCanvas.getContext('2d', { willReadFrequently: true });
+
+        let scratchCanvas = document.createElement('canvas');
+        let scratchCtx = scratchCanvas.getContext('2d', { willReadFrequently: true });
+
+        let layerCanvas = document.createElement('canvas');
+        let layerCtx = layerCanvas.getContext('2d', { willReadFrequently: true });
+
+        function isEcoModeOn() {
+            return Boolean(document.getElementById('ecoModeToggle')?.checked);
+        }
+
+        function isLowDensityOn() {
+            return Boolean(document.getElementById('lowDensityToggle')?.checked);
+        }
+
+        function isBypassRecursiveOn() {
+            return Boolean(document.getElementById('bypassRecursiveToggle')?.checked);
+        }
+
+        function isGpuBlendOn() {
+            return Boolean(document.getElementById('gpuBlendToggle')?.checked);
+        }
+
+        function isFastPixelLoopOn() {
+            return Boolean(document.getElementById('fastPixelLoopToggle')?.checked);
+        }
+
+        function applyEcoModeSettings() {
+            if (audioAnalyser) {
+                audioAnalyser.fftSize = isEcoModeOn() ? 1024 : 2048;
+                freqDataArray = new Uint8Array(audioAnalyser.frequencyBinCount);
+            }
+        }
+
+        function formatDiceLabel(val) {
+            return val.replace('-', ' ').replace(/\b\w/g, l => l.toUpperCase());
+        }
+
+        function setAnchorGridUI(gridId, hiddenInputId, labelId, val, prefix = '') {
+            const safeVal = val || 'center';
+            const hid = document.getElementById(hiddenInputId);
+            if (hid) hid.value = safeVal;
+            const lbl = document.getElementById(labelId);
+            if (lbl) lbl.innerText = prefix + formatDiceLabel(safeVal);
+            const grid = document.getElementById(gridId);
+            if (grid) {
+                const radio = grid.querySelector(`input[type="radio"][value="${safeVal}"]`);
+                if (radio) radio.checked = true;
+            }
+        }
+
+        function updateNewAnchorGrid(val) { setAnchorGridUI('newAnchorGrid', 'newAnchorVal', 'newAnchorGridLabel', val); }
+        function updateNewPivotGrid(val) { setAnchorGridUI('newPivotGrid', 'newPivotVal', 'newPivotGridLabel', val); }
+        function updateRetAnchorGrid(val) { setAnchorGridUI('retAnchorGrid', 'retAnchorVal', 'retAnchorGridLabel', val); }
+        function updateRetPivotGrid(val) { setAnchorGridUI('retPivotGrid', 'retPivotVal', 'retPivotGridLabel', val); }
+        function updateOldAnchorGrid(val) { setAnchorGridUI('oldAnchorGrid', 'oldAnchorVal', 'oldAnchorGridLabel', val); }
+        function updateOldPivotGrid(val) { setAnchorGridUI('oldPivotGrid', 'oldPivotVal', 'oldPivotGridLabel', val); }
+        function updateModDice(key, val) {
+            const prefix = key === 'mod1Anchor' ? 'RGB Scale Anchor: '
+                : key === 'mod1Pivot' ? 'RGB Scale Pivot: '
+                : key === 'mod2Anchor' ? 'RGB Rot Anchor: '
+                : 'RGB Rot Pivot: ';
+            setAnchorGridUI(key + 'Grid', key + 'Val', key + 'Label', val, prefix);
+        }
+
+        function setSectionExpanded(sectionId, expanded) {
+            const el = document.getElementById(sectionId);
+            if (!el) return;
+            if (expanded) el.classList.remove('collapsed');
+            else el.classList.add('collapsed');
+        }
+
+        function parseConfigText(text) {
+            const map = {};
+            const lines = String(text || '').split(/\r?\n/);
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (!line || line.startsWith('$$$')) continue;
+                const eqIdx = line.indexOf('=');
+                if (eqIdx === -1) continue;
+                const key = line.slice(0, eqIdx).trim();
+                const val = line.slice(eqIdx + 1).trim();
+                map[key] = val;
+            }
+            return map;
+        }
+
+        function parseBoolParam(val, fallback = false) {
+            if (val === undefined || val === null || val === '') return fallback;
+            const norm = String(val).trim().toLowerCase();
+            if (norm === '1' || norm === 'true' || norm === 'on' || norm === 'yes') return true;
+            if (norm === '0' || norm === 'false' || norm === 'off' || norm === 'no') return false;
+            return fallback;
+        }
+
+        function displayScaleToSliderVal(targetDisplay) {
+            const d = Math.max(0, Math.min(150, parseFloat(targetDisplay) || 0));
+            if (d <= 100) {
+                const ratio = Math.pow(d / 100, 1 / 1.8);
+                return Math.max(0, Math.min(75, ratio * 75));
+            } else {
+                const ratio = (d - 100) / 50;
+                return Math.max(75, Math.min(150, 75 + ratio * 25));
+            }
+        }
+
+        function noteLabelToStepIdx(label) {
+            const clean = String(label || '').trim().toLowerCase();
+            const found = NOTE_DIVISIONS.findIndex(n => n.label.toLowerCase() === clean || clean.startsWith(n.label.toLowerCase()));
+            return found >= 0 ? found : 3;
+        }
+
+        function setKnobValueDirect(knobId, rawVal) {
+            const knob = document.getElementById(knobId);
+            if (!knob) return;
+            knob.setAttribute('data-val', String(rawVal));
+            knob.dataset.knobBound = '';
+            setupKnobs();
+        }
+
+        function applyConfigObject(cfg, preloadAudio = true) {
+            // 1. Mobile Efficiency Toggles & Section State
+            setSectionExpanded('perfSection', (cfg.MOBILE_EFFICIENCY_SECTION || 'C').toUpperCase() === 'E');
+            document.getElementById('lowDensityToggle').checked = parseBoolParam(cfg.LOW_DENSITY, true);
+            document.getElementById('bypassRecursiveToggle').checked = parseBoolParam(cfg.BYPASS_RECURSIVE, true);
+            document.getElementById('gpuBlendToggle').checked = parseBoolParam(cfg.GPU_BLEND, true);
+            document.getElementById('fastPixelLoopToggle').checked = parseBoolParam(cfg.FAST_PIXEL_LOOP, true);
+            document.getElementById('ecoModeToggle').checked = parseBoolParam(cfg.ECO_MODE, false);
+            applyEcoModeSettings();
+
+            // 2. Camera Background Layer
+            setSectionExpanded('camSection', (cfg.CAMERA_SECTION || 'C').toUpperCase() === 'E');
+            const camEnabled = parseBoolParam(cfg.ENABLE_CAM, false);
+            document.getElementById('enableCam').checked = camEnabled;
+            const camIdx = parseInt(cfg.CAM_SOURCE_INDEX, 10) || 0;
+            const camSelect = document.getElementById('camSource');
+            if (camSelect && camSelect.options.length > camIdx) {
+                camSelect.selectedIndex = camIdx;
+            }
+            const camOp = Math.max(0, Math.min(100, parseFloat(cfg.CAM_OPACITY) || 100));
+            document.getElementById('camOpacity').value = camOp;
+            document.getElementById('camOpacityVal').innerText = camOp.toFixed(2) + '%';
+            document.getElementById('camVideo').style.opacity = camOp / 100;
+            if (!camEnabled) {
+                toggleCamera(false);
+            }
+
+            // 3. 6 Image Slots
+            setSectionExpanded('imageSlotsSection', (cfg.IMAGE_SLOTS_SECTION || 'C').toUpperCase() === 'E');
+            const slotPaths = [
+                cfg.SLOT_0_IDLE !== undefined ? cfg.SLOT_0_IDLE : '',
+                cfg.SLOT_1_KICK !== undefined ? cfg.SLOT_1_KICK : 'IMG/19033.png',
+                cfg.SLOT_2_SNARE !== undefined ? cfg.SLOT_2_SNARE : 'IMG/19028.png',
+                cfg.SLOT_3_CLAP !== undefined ? cfg.SLOT_3_CLAP : 'IMG/19029.png',
+                cfg.SLOT_4_HAT !== undefined ? cfg.SLOT_4_HAT : 'IMG/19030.png',
+                cfg.SLOT_5_PERC !== undefined ? cfg.SLOT_5_PERC : 'IMG/19031.png'
+            ];
+            loadDefaultSlotImagesFromPaths(slotPaths);
+
+            // 4. Spectrum Section
+            setSectionExpanded('spectrumSection', (cfg.SPECTRUM_SECTION || 'E').toUpperCase() === 'E');
+
+            // 5. 5-Band DSP & Cooldown Engine (Tempo Sync applied last)
+            setSectionExpanded('dspSection', (cfg.DSP_SECTION || 'C').toUpperCase() === 'E');
+            isTempoSyncEnabled = false;
+            document.getElementById('tempoSyncToggle').checked = false;
+
+            const baseBands = JSON.parse(JSON.stringify(defaultBandsConfig));
+            for (let i = 0; i < 5; i++) {
+                const n = i + 1;
+                baseBands[i].enabled = parseBoolParam(cfg[`BAND_${n}_ENABLED`], baseBands[i].enabled);
+                baseBands[i].low = parseFloat(cfg[`BAND_${n}_LOW`]) || 0;
+                baseBands[i].high = parseFloat(cfg[`BAND_${n}_HIGH`]) || 1000;
+                const threshPct = parseFloat(cfg[`BAND_${n}_THRESHOLD`]);
+                baseBands[i].threshold = Number.isFinite(threshPct) ? Math.max(0, Math.min(1, threshPct / 100)) : baseBands[i].threshold;
+                baseBands[i].syncStepIdx = noteLabelToStepIdx(cfg[`BAND_${n}_COOLDOWN_NOTE`]);
+                baseBands[i].lastTriggerTime = 0;
+            }
+            bandsConfig = baseBands;
+            initBandsUI();
+
+            // 6. Layer 1: New Image Layer
+            setSectionExpanded('newTriggerSection', (cfg.NEW_LAYER_SECTION || 'E').toUpperCase() === 'E');
+            document.getElementById('enableNewLayer').checked = parseBoolParam(cfg.ENABLE_NEW_LAYER, true);
+            const newOp = Math.max(0, Math.min(100, parseFloat(cfg.NEW_OPACITY) || 100));
+            document.getElementById('newOpacity').value = newOp;
+            document.getElementById('newOpacityVal').innerText = newOp.toFixed(2) + '%';
+            if (cfg.NEW_PLACEMENT) document.getElementById('newPlacement').value = cfg.NEW_PLACEMENT;
+            if (cfg.NEW_BLEND) {
+                document.getElementById('newBlend').value = cfg.NEW_BLEND;
+                checkBlendMode('newBlend', 'newDialGroup');
+            }
+            setKnobValueDirect('newPosXKnob', parseFloat(cfg.NEW_POS_X) || 0);
+            setKnobValueDirect('newPosYKnob', parseFloat(cfg.NEW_POS_Y) || 0);
+            setKnobValueDirect('newScaleKnob', displayScaleToSliderVal(cfg.NEW_SCALE_DISPLAY !== undefined ? cfg.NEW_SCALE_DISPLAY : 37.51));
+            updateNewAnchorGrid(cfg.NEW_ANCHOR || 'center');
+            setKnobValueDirect('newRotKnob', parseFloat(cfg.NEW_ROTATION) || 0);
+            updateNewPivotGrid(cfg.NEW_ROT_PIVOT || 'center');
+
+            // 7. Layer 2: Retrigger Image Layer
+            setSectionExpanded('retriggerSection', (cfg.RET_LAYER_SECTION || 'E').toUpperCase() === 'E');
+            document.getElementById('enableRetrigger').checked = parseBoolParam(cfg.ENABLE_RETRIGGER, true);
+            const retOp = Math.max(0, Math.min(100, parseFloat(cfg.RET_OPACITY) || 67));
+            document.getElementById('retOpacity').value = retOp;
+            document.getElementById('retOpacityVal').innerText = retOp.toFixed(2) + '%';
+            if (cfg.RET_PLACEMENT) document.getElementById('retPlacement').value = cfg.RET_PLACEMENT;
+            if (cfg.RET_BLEND) {
+                document.getElementById('retBlend').value = cfg.RET_BLEND;
+                checkBlendMode('retBlend', 'retDialGroup');
+            }
+            setKnobValueDirect('retScaleKnob', displayScaleToSliderVal(cfg.RET_SCALE_DISPLAY !== undefined ? cfg.RET_SCALE_DISPLAY : 70.99));
+            updateRetAnchorGrid(cfg.RET_ANCHOR || 'bottom-left');
+            setKnobValueDirect('retRotKnob', parseFloat(cfg.RET_ROTATION) || 12.60);
+            updateRetPivotGrid(cfg.RET_ROT_PIVOT || 'top-right');
+
+            // 8. Layer 3: Old Image Layer
+            setSectionExpanded('oldImageSection', (cfg.OLD_LAYER_SECTION || 'E').toUpperCase() === 'E');
+            document.getElementById('enableOldLayer').checked = parseBoolParam(cfg.ENABLE_OLD_LAYER, true);
+            const oldOp = Math.max(0, Math.min(100, parseFloat(cfg.OLD_OPACITY) || 100));
+            document.getElementById('oldOpacity').value = oldOp;
+            document.getElementById('oldOpacityVal').innerText = oldOp.toFixed(2) + '%';
+            if (cfg.OLD_BLEND) {
+                document.getElementById('oldBlend').value = cfg.OLD_BLEND;
+                checkBlendMode('oldBlend', 'oldDialGroup');
+            }
+            setKnobValueDirect('oldPosXKnob', parseFloat(cfg.OLD_POS_X) || 0);
+            setKnobValueDirect('oldPosYKnob', parseFloat(cfg.OLD_POS_Y) || 0);
+            setKnobValueDirect('oldScaleKnob', displayScaleToSliderVal(cfg.OLD_SCALE_DISPLAY !== undefined ? cfg.OLD_SCALE_DISPLAY : 98.21));
+            updateOldAnchorGrid(cfg.OLD_ANCHOR || 'bottom-left');
+            setKnobValueDirect('oldRotKnob', parseFloat(cfg.OLD_ROTATION) || 12.60);
+            updateOldPivotGrid(cfg.OLD_ROT_PIVOT || 'top-right');
+
+            // 9. Recursive Image Processing Modules
+            document.getElementById('mod1Toggle').checked = parseBoolParam(cfg.MOD1_UV_SCALE_TOGGLE, false);
+            document.getElementById('uvScaleToggle').checked = parseBoolParam(cfg.UV_SCALE_SPLIT_TOGGLE, false);
+            document.getElementById('uvScaleExp').checked = parseBoolParam(cfg.UV_SCALE_EXP, false);
+            updateModDice('mod1Anchor', cfg.MOD1_ANCHOR || 'top-left');
+            updateModDice('mod1Pivot', cfg.MOD1_PIVOT || 'top-right');
+            document.getElementById('uvNum00').value = cfg.UV_NUM_00 !== undefined ? cfg.UV_NUM_00 : '-0.001';
+            if (cfg.UV_SIGN_00) document.getElementById('uvSign00').value = cfg.UV_SIGN_00;
+            document.getElementById('uvNum01').value = cfg.UV_NUM_01 !== undefined ? cfg.UV_NUM_01 : '0.002';
+            if (cfg.UV_SIGN_01) document.getElementById('uvSign01').value = cfg.UV_SIGN_01;
+            document.getElementById('uvNum02').value = cfg.UV_NUM_02 !== undefined ? cfg.UV_NUM_02 : '0.00';
+            if (cfg.UV_SIGN_02) document.getElementById('uvSign02').value = cfg.UV_SIGN_02;
+
+            document.getElementById('mod2Toggle').checked = parseBoolParam(cfg.MOD2_UV_ROT_TOGGLE, false);
+            document.getElementById('uvRotToggle').checked = parseBoolParam(cfg.UV_ROT_SPLIT_TOGGLE, false);
+            document.getElementById('uvRotExp').checked = parseBoolParam(cfg.UV_ROT_EXP, false);
+            updateModDice('mod2Anchor', cfg.MOD2_ANCHOR || 'bottom-left');
+            updateModDice('mod2Pivot', cfg.MOD2_PIVOT || 'bottom-right');
+            document.getElementById('uvRotNum00').value = cfg.UV_ROT_NUM_00 !== undefined ? cfg.UV_ROT_NUM_00 : '0.001';
+            if (cfg.UV_ROT_SIGN_00) document.getElementById('uvRotSign00').value = cfg.UV_ROT_SIGN_00;
+            document.getElementById('uvRotNum01').value = cfg.UV_ROT_NUM_01 !== undefined ? cfg.UV_ROT_NUM_01 : '-0.002';
+            if (cfg.UV_ROT_SIGN_01) document.getElementById('uvRotSign01').value = cfg.UV_ROT_SIGN_01;
+            document.getElementById('uvRotNum02').value = cfg.UV_ROT_NUM_02 !== undefined ? cfg.UV_ROT_NUM_02 : '0.00';
+            if (cfg.UV_ROT_SIGN_02) document.getElementById('uvRotSign02').value = cfg.UV_ROT_SIGN_02;
+
+            document.getElementById('mod3Toggle').checked = parseBoolParam(cfg.MOD3_FEEDBACK_EQ_TOGGLE, false);
+            document.getElementById('mod4Toggle').checked = parseBoolParam(cfg.MOD4_HYBRID_GLITCH_TOGGLE, true);
+            if (cfg.HYBRID_GROUPING) document.getElementById('hybridGrouping').value = cfg.HYBRID_GROUPING;
+            document.getElementById('mod5Toggle').checked = parseBoolParam(cfg.MOD5_FEEDBACK_EQ_DUP_TOGGLE, false);
+
+            // Reset runtime trigger counters
+            currentTriggerSlot = 0;
+            lastTriggerSlot = 0;
+            placementSequenceCounter = 0;
+            transientFlashes.length = 0;
+
+            resizeCanvases();
+
+            // Preload track & scan BPM before enabling Tempo Sync last
+            const trackToLoad = cfg.TRACK_PATH || DEFAULT_PRELOAD_TRACK;
+            const finishTempoSyncLast = () => {
+                const syncOn = parseBoolParam(cfg.TEMPO_SYNC, true);
+                document.getElementById('tempoSyncToggle').checked = syncOn;
+                toggleTempoSync(syncOn);
+            };
+
+            if (preloadAudio && trackToLoad) {
+                preloadTrackByPath(trackToLoad).then(finishTempoSyncLast);
+            } else {
+                finishTempoSyncLast();
+            }
+        }
+
+        function serializeCurrentConfigToText() {
+            const sectionCode = (id) => document.getElementById(id)?.classList.contains('collapsed') ? 'C' : 'E';
+            const boolCode = (id) => document.getElementById(id)?.checked ? '1' : '0';
+            const b = (idx) => bandsConfig[idx] || defaultBandsConfig[idx];
+            const noteLabel = (idx) => (NOTE_DIVISIONS[b(idx).syncStepIdx] || NOTE_DIVISIONS[3]).label;
+
+            return `TRACK_PATH=${DEFAULT_PRELOAD_TRACK}
+$$$ String path to audio track (default TUNES/GnB_Chili_01.mp3) $$$
+MOBILE_EFFICIENCY_SECTION=${sectionCode('perfSection')}
+$$$ C=Collapsed / E=Expanded $$$
+LOW_DENSITY=${boolCode('lowDensityToggle')}
+$$$ 0=Off / 1=On $$$
+BYPASS_RECURSIVE=${boolCode('bypassRecursiveToggle')}
+$$$ 0=Off / 1=On $$$
+GPU_BLEND=${boolCode('gpuBlendToggle')}
+$$$ 0=Off / 1=On $$$
+FAST_PIXEL_LOOP=${boolCode('fastPixelLoopToggle')}
+$$$ 0=Off / 1=On $$$
+ECO_MODE=${boolCode('ecoModeToggle')}
+$$$ 0=Off / 1=On $$$
+CAMERA_SECTION=${sectionCode('camSection')}
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_CAM=${boolCode('enableCam')}
+$$$ 0=Off / 1=On $$$
+CAM_SOURCE_INDEX=${document.getElementById('camSource')?.selectedIndex || 0}
+$$$ Integer camera index (0=Camera 1, 1=Camera 2, etc.) $$$
+CAM_OPACITY=${parseFloat(document.getElementById('camOpacity')?.value || 100).toFixed(2)}
+$$$ Number 0 to 100 $$$
+IMAGE_SLOTS_SECTION=${sectionCode('imageSlotsSection')}
+$$$ C=Collapsed / E=Expanded $$$
+SLOT_0_IDLE=${document.getElementById('slotLabel0')?.innerText === '(None)' ? '' : (document.getElementById('slotLabel0')?.innerText || '')}
+$$$ File path or empty string $$$
+SLOT_1_KICK=${document.getElementById('slotLabel1')?.innerText || 'IMG/19033.png'}
+$$$ File path $$$
+SLOT_2_SNARE=${document.getElementById('slotLabel2')?.innerText || 'IMG/19028.png'}
+$$$ File path $$$
+SLOT_3_CLAP=${document.getElementById('slotLabel3')?.innerText || 'IMG/19029.png'}
+$$$ File path $$$
+SLOT_4_HAT=${document.getElementById('slotLabel4')?.innerText || 'IMG/19030.png'}
+$$$ File path $$$
+SLOT_5_PERC=${document.getElementById('slotLabel5')?.innerText || 'IMG/19031.png'}
+$$$ File path $$$
+SPECTRUM_SECTION=${sectionCode('spectrumSection')}
+$$$ C=Collapsed / E=Expanded $$$
+DSP_SECTION=${sectionCode('dspSection')}
+$$$ C=Collapsed / E=Expanded $$$
+BAND_1_ENABLED=${b(0).enabled ? 1 : 0}
+$$$ 0=Off / 1=On $$$
+BAND_1_LOW=${parseFloat(b(0).low).toFixed(2)}
+$$$ Number 0 to 20000 $$$
+BAND_1_HIGH=${parseFloat(b(0).high).toFixed(2)}
+$$$ Number 0 to 20000 $$$
+BAND_1_THRESHOLD=${(b(0).threshold * 100).toFixed(2)}
+$$$ Number 0 to 100 $$$
+BAND_1_COOLDOWN_NOTE=${noteLabel(0)}
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_2_ENABLED=${b(1).enabled ? 1 : 0}
+$$$ 0=Off / 1=On $$$
+BAND_2_LOW=${parseFloat(b(1).low).toFixed(2)}
+$$$ Number 0 to 20000 $$$
+BAND_2_HIGH=${parseFloat(b(1).high).toFixed(2)}
+$$$ Number 0 to 20000 $$$
+BAND_2_THRESHOLD=${(b(1).threshold * 100).toFixed(2)}
+$$$ Number 0 to 100 $$$
+BAND_2_COOLDOWN_NOTE=${noteLabel(1)}
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_3_ENABLED=${b(2).enabled ? 1 : 0}
+$$$ 0=Off / 1=On $$$
+BAND_3_LOW=${parseFloat(b(2).low).toFixed(2)}
+$$$ Number 0 to 20000 $$$
+BAND_3_HIGH=${parseFloat(b(2).high).toFixed(2)}
+$$$ Number 0 to 20000 $$$
+BAND_3_THRESHOLD=${(b(2).threshold * 100).toFixed(2)}
+$$$ Number 0 to 100 $$$
+BAND_3_COOLDOWN_NOTE=${noteLabel(2)}
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_4_ENABLED=${b(3).enabled ? 1 : 0}
+$$$ 0=Off / 1=On $$$
+BAND_4_LOW=${parseFloat(b(3).low).toFixed(2)}
+$$$ Number 0 to 20000 $$$
+BAND_4_HIGH=${parseFloat(b(3).high).toFixed(2)}
+$$$ Number 0 to 20000 $$$
+BAND_4_THRESHOLD=${(b(3).threshold * 100).toFixed(2)}
+$$$ Number 0 to 100 $$$
+BAND_4_COOLDOWN_NOTE=${noteLabel(3)}
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_5_ENABLED=${b(4).enabled ? 1 : 0}
+$$$ 0=Off / 1=On $$$
+BAND_5_LOW=${parseFloat(b(4).low).toFixed(2)}
+$$$ Number 0 to 20000 $$$
+BAND_5_HIGH=${parseFloat(b(4).high).toFixed(2)}
+$$$ Number 0 to 20000 $$$
+BAND_5_THRESHOLD=${(b(4).threshold * 100).toFixed(2)}
+$$$ Number 0 to 100 $$$
+BAND_5_COOLDOWN_NOTE=${noteLabel(4)}
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+TEMPO_SYNC=${boolCode('tempoSyncToggle')}
+$$$ 0=Off / 1=On $$$
+NEW_LAYER_SECTION=${sectionCode('newTriggerSection')}
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_NEW_LAYER=${boolCode('enableNewLayer')}
+$$$ 0=Off / 1=On $$$
+NEW_OPACITY=${parseFloat(document.getElementById('newOpacity')?.value || 100).toFixed(2)}
+$$$ Number 0 to 100 $$$
+NEW_PLACEMENT=${document.getElementById('newPlacement')?.value || 'top'}
+$$$ top / bottom / alternate / minivan $$$
+NEW_BLEND=${document.getElementById('newBlend')?.value || 'source-over'}
+$$$ source-over / lighter / screen / difference / lighten $$$
+NEW_POS_X=${parseFloat(document.getElementById('newPosXKnob')?.getAttribute('data-val') || 0).toFixed(2)}
+$$$ Number -500 to 500 $$$
+NEW_POS_Y=${parseFloat(document.getElementById('newPosYKnob')?.getAttribute('data-val') || 0).toFixed(2)}
+$$$ Number -500 to 500 $$$
+NEW_SCALE_DISPLAY=${document.getElementById('newScaleNum')?.innerText || '37.51'}
+$$$ Non-linear displayed scale (0 to 150) $$$
+NEW_ANCHOR=${document.getElementById('newAnchorVal')?.value || 'center'}
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+NEW_ROTATION=${parseFloat(document.getElementById('newRotKnob')?.getAttribute('data-val') || 0).toFixed(2)}
+$$$ Degrees number $$$
+NEW_ROT_PIVOT=${document.getElementById('newPivotVal')?.value || 'center'}
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+RET_LAYER_SECTION=${sectionCode('retriggerSection')}
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_RETRIGGER=${boolCode('enableRetrigger')}
+$$$ 0=Off / 1=On $$$
+RET_OPACITY=${parseFloat(document.getElementById('retOpacity')?.value || 67).toFixed(2)}
+$$$ Number 0 to 100 $$$
+RET_PLACEMENT=${document.getElementById('retPlacement')?.value || 'alternate'}
+$$$ top / bottom / alternate / minivan $$$
+RET_BLEND=${document.getElementById('retBlend')?.value || 'lighten'}
+$$$ source-over / lighter / screen / difference / lighten $$$
+RET_SCALE_DISPLAY=${document.getElementById('retScaleNum')?.innerText || '70.99'}
+$$$ Non-linear displayed scale (0 to 150) $$$
+RET_ANCHOR=${document.getElementById('retAnchorVal')?.value || 'bottom-left'}
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+RET_ROTATION=${parseFloat(document.getElementById('retRotKnob')?.getAttribute('data-val') || 0).toFixed(2)}
+$$$ Degrees number $$$
+RET_ROT_PIVOT=${document.getElementById('retPivotVal')?.value || 'top-right'}
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+OLD_LAYER_SECTION=${sectionCode('oldImageSection')}
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_OLD_LAYER=${boolCode('enableOldLayer')}
+$$$ 0=Off / 1=On $$$
+OLD_OPACITY=${parseFloat(document.getElementById('oldOpacity')?.value || 100).toFixed(2)}
+$$$ Number 0 to 100 $$$
+OLD_BLEND=${document.getElementById('oldBlend')?.value || 'source-over'}
+$$$ source-over / lighter / screen / difference / lighten $$$
+OLD_POS_X=${parseFloat(document.getElementById('oldPosXKnob')?.getAttribute('data-val') || 0).toFixed(2)}
+$$$ Number -500 to 500 $$$
+OLD_POS_Y=${parseFloat(document.getElementById('oldPosYKnob')?.getAttribute('data-val') || 0).toFixed(2)}
+$$$ Number -500 to 500 $$$
+OLD_SCALE_DISPLAY=${document.getElementById('oldScaleNum')?.innerText || '98.21'}
+$$$ Non-linear displayed scale (0 to 150) $$$
+OLD_ANCHOR=${document.getElementById('oldAnchorVal')?.value || 'bottom-left'}
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+OLD_ROTATION=${parseFloat(document.getElementById('oldRotKnob')?.getAttribute('data-val') || 0).toFixed(2)}
+$$$ Degrees number $$$
+OLD_ROT_PIVOT=${document.getElementById('oldPivotVal')?.value || 'top-right'}
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+MOD1_UV_SCALE_TOGGLE=${boolCode('mod1Toggle')}
+$$$ 0=Off / 1=On $$$
+UV_SCALE_SPLIT_TOGGLE=${boolCode('uvScaleToggle')}
+$$$ 0=Off / 1=On $$$
+UV_SCALE_EXP=${boolCode('uvScaleExp')}
+$$$ 0=Off / 1=On $$$
+MOD1_ANCHOR=${document.getElementById('mod1AnchorVal')?.value || 'top-left'}
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+MOD1_PIVOT=${document.getElementById('mod1PivotVal')?.value || 'top-right'}
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+UV_NUM_00=${document.getElementById('uvNum00')?.value || '-0.001'}
+$$$ Number string $$$
+UV_SIGN_00=${document.getElementById('uvSign00')?.value || '-'}
+$$$ + / - / × / ÷ $$$
+UV_NUM_01=${document.getElementById('uvNum01')?.value || '0.002'}
+$$$ Number string $$$
+UV_SIGN_01=${document.getElementById('uvSign01')?.value || '+'}
+$$$ + / - / × / ÷ $$$
+UV_NUM_02=${document.getElementById('uvNum02')?.value || '0.00'}
+$$$ Number string $$$
+UV_SIGN_02=${document.getElementById('uvSign02')?.value || '+'}
+$$$ + / - / × / ÷ $$$
+MOD2_UV_ROT_TOGGLE=${boolCode('mod2Toggle')}
+$$$ 0=Off / 1=On $$$
+UV_ROT_SPLIT_TOGGLE=${boolCode('uvRotToggle')}
+$$$ 0=Off / 1=On $$$
+UV_ROT_EXP=${boolCode('uvRotExp')}
+$$$ 0=Off / 1=On $$$
+MOD2_ANCHOR=${document.getElementById('mod2AnchorVal')?.value || 'bottom-left'}
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+MOD2_PIVOT=${document.getElementById('mod2PivotVal')?.value || 'bottom-right'}
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+UV_ROT_NUM_00=${document.getElementById('uvRotNum00')?.value || '0.001'}
+$$$ Number string $$$
+UV_ROT_SIGN_00=${document.getElementById('uvRotSign00')?.value || '+'}
+$$$ + / - / × / ÷ $$$
+UV_ROT_NUM_01=${document.getElementById('uvRotNum01')?.value || '-0.002'}
+$$$ Number string $$$
+UV_ROT_SIGN_01=${document.getElementById('uvRotSign01')?.value || '+'}
+$$$ + / - / × / ÷ $$$
+UV_ROT_NUM_02=${document.getElementById('uvRotNum02')?.value || '0.00'}
+$$$ Number string $$$
+UV_ROT_SIGN_02=${document.getElementById('uvRotSign02')?.value || '+'}
+$$$ + / - / × / ÷ $$$
+MOD3_FEEDBACK_EQ_TOGGLE=${boolCode('mod3Toggle')}
+$$$ 0=Off / 1=On $$$
+MOD4_HYBRID_GLITCH_TOGGLE=${boolCode('mod4Toggle')}
+$$$ 0=Off / 1=On $$$
+HYBRID_GROUPING=${document.getElementById('hybridGrouping')?.value || 'Luminosity Value Grouping'}
+$$$ Pixel Brightness Grouping / Luminosity Value Grouping / Alpha Mask Value Grouping / Atan Curve Mapping $$$
+MOD5_FEEDBACK_EQ_DUP_TOGGLE=${boolCode('mod5Toggle')}
+$$$ 0=Off / 1=On $$$`;
+        }
+
+        function saveSettingsConfig() {
+            const counterKey = 'visualizerConfigCounterXXX';
+            let nextNum = parseInt(localStorage.getItem(counterKey) || '0', 10) + 1;
+            if (nextNum > 999) nextNum = 1;
+            localStorage.setItem(counterKey, String(nextNum));
+
+            const suffix = String(nextNum).padStart(3, '0');
+            const filename = `config${suffix}.txt`;
+            const content = serializeCurrentConfigToText();
+
+            const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        function handleImportConfigFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const parsed = parseConfigText(e.target.result);
+                applyConfigObject(parsed, true);
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        function resetSession() {
+            const cfg = parseConfigText(DEFAULT_CONFIG_TEXT);
+            applyConfigObject(cfg, true);
+        }
+
+        function adjustColorShadeTint(hex, percent) {
+            let num = parseInt(hex.replace('#',''), 16);
+            let r = (num >> 16) + Math.round(255 * (percent / 100));
+            let g = ((num >> 8) & 0x00FF) + Math.round(255 * (percent / 100));
+            let b = (num & 0x0000FF) + Math.round(255 * (percent / 100));
+            r = Math.min(255, Math.max(0, r));
+            g = Math.min(255, Math.max(0, g));
+            b = Math.min(255, Math.max(0, b));
+            return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+        }
+
+        function blendWithSoftWhite(hex) {
+            let num = parseInt(hex.replace('#',''), 16);
+            let r = Math.round(((num >> 16) + 255) / 2);
+            let g = Math.round((((num >> 8) & 0x00FF) + 255) / 2);
+            let b = Math.round(((num & 0x0000FF) + 255) / 2);
+            return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+        }
+
+        function nonLinearScaleVal(sliderVal) {
+            let p = parseFloat(sliderVal);
+            if (p <= 75) {
+                let ratio = p / 75;
+                return Math.round(Math.pow(ratio, 1.8) * 100 * 100) / 100;
+            } else {
+                let ratio = (p - 75) / 25;
+                return Math.round((100 + ratio * 50) * 100) / 100;
+            }
+        }
+
+        function sliderToCooldown(val) {
+            let p = val / 100;
+            if (p <= 0.75) {
+                return Math.round(1 + (p / 0.75) * 499);
+            } else {
+                let p2 = (p - 0.75) / 0.25;
+                return Math.round(500 + p2 * 1500);
+            }
+        }
+
+        function checkBlendMode(selectId, dialGroupId) {
+            const val = document.getElementById(selectId).value;
+            const dialGroup = document.getElementById(dialGroupId);
+            if (val === 'difference' || val === 'screen' || val === 'lighten') {
+                dialGroup.style.display = 'block';
+            } else {
+                dialGroup.style.display = 'none';
+            }
+        }
+
+        function loadSlotImage(slotIndex, event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const labelEl = document.getElementById('slotLabel' + slotIndex);
+            if (labelEl) labelEl.innerText = file.name;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() { loadedImages[slotIndex] = img; }
+                img.src = e.target.result;
+            }
+            reader.readAsDataURL(file);
+        }
+
+        // --- TEMPO CALCULATION & NOTE DIVISION SYNC ---
+        function calcNoteMsFromBpm(bpm, denom) {
+            const safeBpm = Math.max(20, Math.min(400, parseFloat(bpm) || 120));
+            return (60000 / safeBpm) * (4 / denom);
+        }
+
+        function setBpmValue(val) {
+            const parsed = parseFloat(val);
+            if (!Number.isFinite(parsed) || parsed <= 0) return;
+            guessedTempoBpm = Math.round(parsed * 100) / 100;
+            const box = document.getElementById('bpmBox');
+            if (box && document.activeElement !== box) {
+                box.value = guessedTempoBpm.toFixed(2);
+            }
+            refreshTempoSyncCooldowns();
+        }
+
+        function handleBpmBoxInput(raw) {
+            const cleaned = raw.replace(/[^0-9.]/g, '');
+            const parsed = parseFloat(cleaned);
+            if (Number.isFinite(parsed) && parsed > 0) {
+                guessedTempoBpm = parsed;
+                refreshTempoSyncCooldowns();
+            }
+        }
+
+        function adjustBpmWhole(delta) {
+            const current = parseFloat(document.getElementById('bpmBox').value);
+            const base = Number.isFinite(current) && current > 0 ? current : guessedTempoBpm;
+            const nextVal = Math.max(20, Math.min(400, Math.round((base + delta) * 100) / 100));
+            guessedTempoBpm = nextVal;
+            document.getElementById('bpmBox').value = nextVal.toFixed(2);
+            refreshTempoSyncCooldowns();
+        }
+
+        function refreshTempoSyncCooldowns() {
+            if (!isTempoSyncEnabled) return;
+            bandsConfig.forEach((b, idx) => {
+                const step = NOTE_DIVISIONS[b.syncStepIdx] || NOTE_DIVISIONS[3];
+                const ms = calcNoteMsFromBpm(guessedTempoBpm, step.denom);
+                b.cooldown = ms;
+                const noteEl = document.getElementById(`syncNoteLabel_${idx}`);
+                const msEl = document.getElementById(`syncMsLabel_${idx}`);
+                if (noteEl) noteEl.innerText = step.label;
+                if (msEl) msEl.innerText = `${ms.toFixed(1)}ms`;
+            });
+        }
+
+        function stepBandSyncDivision(idx, dir) {
+            const b = bandsConfig[idx];
+            if (!b) return;
+            const len = NOTE_DIVISIONS.length;
+            b.syncStepIdx = (b.syncStepIdx + dir + len) % len;
+            refreshTempoSyncCooldowns();
+        }
+
+        function toggleTempoSync(enabled) {
+            isTempoSyncEnabled = Boolean(enabled);
+            bandsConfig.forEach((b, idx) => {
+                const knobWrap = document.getElementById(`cooldownKnobWrap_${idx}`);
+                const stepperWrap = document.getElementById(`cooldownStepperWrap_${idx}`);
+                if (knobWrap) knobWrap.style.display = isTempoSyncEnabled ? 'none' : 'flex';
+                if (stepperWrap) stepperWrap.style.display = isTempoSyncEnabled ? 'flex' : 'none';
+                if (!isTempoSyncEnabled) {
+                    const knob = knobWrap?.querySelector('.knob');
+                    if (knob) {
+                        const val = parseFloat(knob.getAttribute('data-val')) || 33.33;
+                        b.cooldown = sliderToCooldown(val);
+                    }
+                }
+            });
+            refreshTempoSyncCooldowns();
+        }
+
+        function guessTempoFromAudioBuffer(buffer) {
+            if (!buffer) return 120.00;
+            const sampleRate = buffer.sampleRate;
+            const ch0 = buffer.getChannelData(0);
+            const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
+            const maxScanSamples = Math.min(ch0.length, sampleRate * 35);
+
+            const hopSize = Math.max(1, Math.floor(sampleRate / 100));
+            const envLen = Math.floor(maxScanSamples / hopSize);
+            if (envLen < 120) return 120.00;
+
+            const energy = new Float32Array(envLen);
+            for (let i = 0; i < envLen; i++) {
+                let sum = 0;
+                const start = i * hopSize;
+                const end = Math.min(maxScanSamples, start + hopSize);
+                for (let j = start; j < end; j++) {
+                    const s = ch1 ? 0.5 * (ch0[j] + ch1[j]) : ch0[j];
+                    sum += s * s;
+                }
+                energy[i] = Math.sqrt(sum / Math.max(1, end - start));
+            }
+
+            const onset = new Float32Array(envLen);
+            let meanOnset = 0;
+            for (let i = 1; i < envLen; i++) {
+                const diff = energy[i] - energy[i - 1];
+                const val = diff > 0 ? diff : 0;
+                onset[i] = val;
+                meanOnset += val;
+            }
+            meanOnset /= envLen;
+            for (let i = 0; i < envLen; i++) {
+                onset[i] = Math.max(0, onset[i] - meanOnset * 0.5);
+            }
+
+            const minLag = Math.max(1, Math.floor(6000 / 180));
+            const maxLag = Math.min(envLen - 2, Math.ceil(6000 / 65));
+
+            let bestLag = Math.round(6000 / 120);
+            let bestScore = -Infinity;
+
+            for (let lag = minLag; lag <= maxLag; lag++) {
+                let corr = 0;
+                const limit = envLen - lag;
+                for (let i = 0; i < limit; i++) {
+                    corr += onset[i] * onset[i + lag];
+                }
+                const bpmCandidate = 6000 / lag;
+                const priorWeight = (bpmCandidate >= 85 && bpmCandidate <= 150) ? 1.08 : 1.0;
+                const score = corr * priorWeight;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestLag = lag;
+                }
+            }
+
+            let bpm = 6000 / bestLag;
+            while (bpm < 75) bpm *= 2;
+            while (bpm > 165) bpm /= 2;
+
+            return Math.round(bpm * 100) / 100;
+        }
+
+        async function runTempoScan() {
+            if (!audioBuffer) return;
+            const detected = guessTempoFromAudioBuffer(audioBuffer);
+            setBpmValue(detected);
+            const box = document.getElementById('bpmBox');
+            if (box) box.value = detected.toFixed(2);
+        }
+
+        async function preloadTrackByPath(trackPath) {
+            try {
+                const resp = await fetch(trackPath);
+                if (!resp.ok) return;
+                const arrBuf = await resp.arrayBuffer();
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                const tempCtx = new Ctx();
+                const decoded = await tempCtx.decodeAudioData(arrBuf);
+                if (isPlaying && audioSource) {
+                    try { audioSource.stop(); } catch (_) {}
+                    isPlaying = false;
+                }
+                audioCtx = tempCtx;
+                audioBuffer = decoded;
+                document.getElementById('playBtn').disabled = false;
+                await runTempoScan();
+            } catch (err) {
+                console.log('Preload track scan skipped or unavailable:', err);
+            }
+        }
+
+        // --- OUTER 6PT STROKE + 6PX CIRCUMFERENCE BREAK AT INDICATOR LINE ---
+        function attachDialOuterRing(knob, color, indicatorAngleDeg) {
+            let svg = knob.querySelector('.knob-outer-ring');
+            if (!svg) {
+                svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svg.setAttribute('class', 'knob-outer-ring');
+                svg.setAttribute('viewBox', '0 0 56 56');
+                knob.insertBefore(svg, knob.firstChild);
+            }
+
+            const cx = 28;
+            const cy = 28;
+            const outerStrokeWidth = 6;
+            const r = 25;
+            const circumference = 2 * Math.PI * r;
+            const gapPx = 6;
+            const dashLen = Math.max(0.5, circumference - gapPx);
+
+            const indicatorSvgDeg = -90 + indicatorAngleDeg;
+            const gapStartSvgDeg = indicatorSvgDeg - (gapPx / circumference) * 180;
+
+            svg.innerHTML = `
+                <circle
+                    cx="${cx}"
+                    cy="${cy}"
+                    r="${r}"
+                    fill="none"
+                    stroke="${color}"
+                    stroke-width="${outerStrokeWidth}"
+                    stroke-dasharray="${dashLen} ${gapPx}"
+                    transform="rotate(${gapStartSvgDeg} ${cx} ${cy})"
+                />
+            `;
+        }
+
+        // --- UNIFIED TOUCH & MOUSE ROTARY KNOB ENGINE ---
+        function setupKnobs() {
+            document.querySelectorAll('.knob').forEach(knob => {
+                if (knob.dataset.knobBound === '1') return;
+                knob.dataset.knobBound = '1';
+
+                let isDragging = false;
+                let startY = 0;
+                let val = parseFloat(knob.getAttribute('data-val'));
+                let min = parseFloat(knob.getAttribute('aria-valuemin'));
+                let max = parseFloat(knob.getAttribute('aria-valuemax'));
+                let step = parseFloat(knob.getAttribute('aria-valuestep') || '1');
+                let bandIdx = knob.getAttribute('data-band');
+                let prop = knob.getAttribute('data-prop');
+                let accentColor = knob.getAttribute('data-accent') || '#00b4d8';
+                const isRotationKnob = Boolean(prop && prop.toLowerCase().includes('rot'));
+
+                let numDisplay = null;
+                if (prop === 'oldScale') numDisplay = document.getElementById('oldScaleNum');
+                else if (prop === 'oldRot') numDisplay = document.getElementById('oldRotNum');
+                else if (prop === 'oldPosX') numDisplay = document.getElementById('oldPosXNum');
+                else if (prop === 'oldPosY') numDisplay = document.getElementById('oldPosYNum');
+                else if (prop === 'newScale') numDisplay = document.getElementById('newScaleNum');
+                else if (prop === 'newRot') numDisplay = document.getElementById('newRotNum');
+                else if (prop === 'newPosX') numDisplay = document.getElementById('newPosXNum');
+                else if (prop === 'newPosY') numDisplay = document.getElementById('newPosYNum');
+                else if (prop === 'retScale') numDisplay = document.getElementById('retScaleNum');
+                else if (prop === 'retRot') numDisplay = document.getElementById('retRotNum');
+                else numDisplay = knob.parentElement.querySelector('.knob-num');
+
+                function updateKnobDisplay(v) {
+                    if (!isRotationKnob) {
+                        v = Math.min(max, Math.max(min, v));
+                    }
+                    val = v;
+                    knob.setAttribute('data-val', v);
+                    knob.setAttribute('aria-valuenow', v);
+                    
+                    if (numDisplay) {
+                        if (prop && prop.includes('Scale')) {
+                            numDisplay.innerText = parseFloat(nonLinearScaleVal(v)).toFixed(2);
+                        } else {
+                            numDisplay.innerText = parseFloat(v).toFixed(2);
+                        }
+                    }
+
+                    const angle = isRotationKnob
+                        ? v
+                        : ((v - min) / Math.max(0.0001, (max - min))) * 270 - 135;
+
+                    knob.querySelector('.knob-dial').style.transform = `rotate(${angle}deg)`;
+                    attachDialOuterRing(knob, accentColor, angle);
+                    
+                    if (bandIdx !== null && bandIdx !== undefined) {
+                        let idx = parseInt(bandIdx);
+                        if (prop === 'low') updateBandLow(idx, v);
+                        if (prop === 'high') updateBandHigh(idx, v);
+                        if (prop === 'threshold') updateThreshold(idx, v / 100);
+                        if (prop === 'cooldown') updateCooldown(idx, v);
+                    }
+                }
+
+                if (accentColor && accentColor !== 'undefined') {
+                    knob.style.borderColor = accentColor;
+                }
+
+                function startDrag(clientY) {
+                    isDragging = true;
+                    startY = clientY;
+                }
+
+                function moveDrag(clientY) {
+                    if (!isDragging) return;
+                    let dy = startY - clientY;
+                    startY = clientY;
+                    const rangeSpan = isRotationKnob ? 360 : (max - min);
+                    val += dy * (rangeSpan / 200);
+                    updateKnobDisplay(val);
+                }
+
+                function endDrag() {
+                    isDragging = false;
+                }
+
+                knob.addEventListener('mousedown', (e) => {
+                    startDrag(e.clientY);
+                    e.preventDefault();
+                });
+                window.addEventListener('mousemove', (e) => moveDrag(e.clientY));
+                window.addEventListener('mouseup', endDrag);
+
+                knob.addEventListener('touchstart', (e) => {
+                    if (e.touches.length === 1) {
+                        startDrag(e.touches[0].clientY);
+                        e.preventDefault();
+                    }
+                }, { passive: false });
+                window.addEventListener('touchmove', (e) => {
+                    if (isDragging && e.touches.length === 1) {
+                        moveDrag(e.touches[0].clientY);
+                        e.preventDefault();
+                    }
+                }, { passive: false });
+                window.addEventListener('touchend', endDrag);
+
+                knob.addEventListener('wheel', (e) => {
+                    val += (e.deltaY < 0 ? step : -step);
+                    updateKnobDisplay(val);
+                    e.preventDefault();
+                });
+
+                updateKnobDisplay(val);
+            });
+        }
+
+        function initBandsUI() {
+            const container = document.getElementById('bandsContainer');
+            container.innerHTML = '';
+            bandsConfig.forEach((b, idx) => {
+                let lowTint = adjustColorShadeTint(b.color, 15);
+                let highTint = adjustColorShadeTint(b.color, 35);
+                let coolDownBase = adjustColorShadeTint(b.color, -30);
+                let coolDownTint = blendWithSoftWhite(coolDownBase);
+                const defaultCooldownKnobVal = 33.33;
+                const initStep = NOTE_DIVISIONS[b.syncStepIdx] || NOTE_DIVISIONS[3];
+                const initMs = calcNoteMsFromBpm(guessedTempoBpm, initStep.denom);
+
+                container.innerHTML += `
+                    <div class="band-row" style="border-color: ${b.color};">
+                        <div class="band-header-row">
+                            <input type="checkbox" id="band_on_${idx}" ${b.enabled?'checked':''} onchange="toggleBand(${idx}, this.checked)" aria-label="Toggle ${b.name}">
+                            <strong>${b.name}</strong>
+                        </div>
+                        <div class="knob-container">
+                            <div class="knob-unit">
+                                <div class="knob" data-val="${b.low}" tabindex="0" role="slider" aria-label="Low Limit" aria-valuemin="${b.minFreq}" aria-valuemax="${b.maxFreq}" aria-valuestep="10" data-band="${idx}" data-prop="low" data-accent="${lowTint}">
+                                    <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:${lowTint}"></span></div></div>
+                                </div>
+                                <span class="knob-num">${parseFloat(b.low).toFixed(2)}</span>
+                                <div class="knob-label">Low</div>
+                            </div>
+                            <div class="knob-unit">
+                                <div class="knob" data-val="${b.high}" tabindex="0" role="slider" aria-label="High Limit" aria-valuemin="${b.minFreq}" aria-valuemax="${b.maxFreq}" aria-valuestep="10" data-band="${idx}" data-prop="high" data-accent="${highTint}">
+                                    <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:${highTint}"></span></div></div>
+                                </div>
+                                <span class="knob-num">${parseFloat(b.high).toFixed(2)}</span>
+                                <div class="knob-label">High</div>
+                            </div>
+                            <div class="knob-unit">
+                                <div class="knob" data-val="${Math.round(b.threshold * 100)}" tabindex="0" role="slider" aria-label="Threshold" aria-valuemin="0" aria-valuemax="100" aria-valuestep="1" data-band="${idx}" data-prop="threshold" data-accent="${b.color}">
+                                    <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:${b.color}"></span></div></div>
+                                </div>
+                                <span class="knob-num">${parseFloat(Math.round(b.threshold * 100)).toFixed(2)}</span>
+                                <div class="knob-label">Threshold</div>
+                            </div>
+                            <div class="knob-unit">
+                                <div id="cooldownKnobWrap_${idx}" style="display:${isTempoSyncEnabled ? 'none' : 'flex'}; flex-direction:column; align-items:center;">
+                                    <div class="knob" data-val="${defaultCooldownKnobVal}" tabindex="0" role="slider" aria-label="Cooldown" aria-valuemin="0" aria-valuemax="100" aria-valuestep="1" data-band="${idx}" data-prop="cooldown" data-accent="${coolDownTint}">
+                                        <div class="knob-face"><div class="knob-dial"><span class="knob-tick" style="background:${coolDownTint}"></span></div></div>
+                                    </div>
+                                    <span class="knob-num">${defaultCooldownKnobVal.toFixed(2)}</span>
+                                </div>
+                                <div id="cooldownStepperWrap_${idx}" class="sync-stepper-box" style="display:${isTempoSyncEnabled ? 'flex' : 'none'}; border-color:${coolDownTint};">
+                                    <span id="syncNoteLabel_${idx}" class="sync-note-name">${initStep.label}</span>
+                                    <span id="syncMsLabel_${idx}" class="sync-ms-val">${initMs.toFixed(1)}ms</span>
+                                    <div class="sync-stepper-btns">
+                                        <button type="button" class="sync-step-btn" onclick="stepBandSyncDivision(${idx}, -1)" title="Shorter division">-</button>
+                                        <button type="button" class="sync-step-btn" onclick="stepBandSyncDivision(${idx}, 1)" title="Longer division">+</button>
+                                    </div>
+                                </div>
+                                <div class="knob-label">Cooldown</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+            setupKnobs();
+            updateBandRangeBar();
+        }
+        initBandsUI();
+        setupKnobs();
+
+        function toggleSection(id) { document.getElementById(id).classList.toggle('collapsed'); }
+        function toggleBand(idx, val) { bandsConfig[idx].enabled = val; updateBandRangeBar(); }
+        
+        function updateBandLow(idx, val) {
+            let v = parseFloat(val);
+            if (v >= bandsConfig[idx].high) v = bandsConfig[idx].high - 10;
+            bandsConfig[idx].low = v;
+            updateBandRangeBar();
+        }
+        function updateBandHigh(idx, val) {
+            let v = parseFloat(val);
+            if (v <= bandsConfig[idx].low) v = bandsConfig[idx].low + 10;
+            bandsConfig[idx].high = v;
+            updateBandRangeBar();
+        }
+        function updateThreshold(idx, val) { bandsConfig[idx].threshold = parseFloat(val); }
+        function updateCooldown(idx, sliderVal) {
+            if (!isTempoSyncEnabled) {
+                bandsConfig[idx].cooldown = sliderToCooldown(sliderVal);
+            }
+        }
+
+        function updateBandRangeBar() {
+            const bar = document.getElementById('bandRangeBar');
+            if (!bar) return;
+            bar.innerHTML = '';
+            let maxUsedFreq = Math.max(...bandsConfig.map(b => b.high));
+            maxUsedFreq = Math.max(maxUsedFreq, 5000);
+
+            bandsConfig.forEach(b => {
+                let leftPct = (b.low / maxUsedFreq) * 100;
+                let widthPct = ((b.high - b.low) / maxUsedFreq) * 100;
+                let seg = document.createElement('div');
+                seg.className = 'band-range-segment';
+                seg.style.left = leftPct + '%';
+                seg.style.width = widthPct + '%';
+                seg.style.backgroundColor = b.color + '44';
+                seg.style.borderColor = b.color;
+                seg.innerText = b.name.split(' ')[0];
+                bar.appendChild(seg);
+            });
+        }
+
+        async function setupCameraList() {
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const camSelect = document.getElementById('camSource');
+                camSelect.innerHTML = '';
+                devices.forEach(d => {
+                    if (d.kind === 'videoinput') {
+                        let opt = document.createElement('option');
+                        opt.value = d.deviceId;
+                        opt.text = d.label || `Camera ${camSelect.length + 1}`;
+                        camSelect.appendChild(opt);
+                    }
+                });
+            } catch(err) { console.log("Camera error:", err); }
+        }
+        setupCameraList();
+
+        async function toggleCamera(enabled) {
+            const videoElem = document.getElementById('camVideo');
+            if (enabled) {
+                videoElem.style.display = 'block';
+                const deviceId = document.getElementById('camSource').value;
+                const constraints = { video: deviceId ? { deviceId: { exact: deviceId } } : true };
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                    videoElem.srcObject = stream;
+                } catch(e) { console.error("Camera denied:", e); }
+            } else {
+                videoElem.style.display = 'none';
+                if (videoElem.srcObject) {
+                    videoElem.srcObject.getTracks().forEach(t => t.stop());
+                    videoElem.srcObject = null;
+                }
+            }
+        }
+
+        const fileInput = document.getElementById('audioFile');
+        fileInput.addEventListener('change', async function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const arrayBuffer = await file.arrayBuffer();
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+            document.getElementById('playBtn').disabled = false;
+            await runTempoScan();
+        });
+
+        document.getElementById('playBtn').addEventListener('click', () => {
+            if (!audioCtx || !audioBuffer) return;
+            if (isPlaying) {
+                audioSource.stop();
+                isPlaying = false;
+            } else {
+                audioSource = audioCtx.createBufferSource();
+                audioSource.buffer = audioBuffer;
+                audioAnalyser = audioCtx.createAnalyser();
+                audioAnalyser.fftSize = isEcoModeOn() ? 1024 : 2048;
+                freqDataArray = new Uint8Array(audioAnalyser.frequencyBinCount);
+                audioSource.connect(audioAnalyser);
+                audioAnalyser.connect(audioCtx.destination);
+                audioSource.start(0);
+                isPlaying = true;
+            }
+        });
+
+        const spectrumCanvas = document.getElementById('spectrumCanvas');
+        const specCtx = spectrumCanvas.getContext('2d');
+        const renderCanvas = document.getElementById('renderCanvas');
+        const renderCtx = renderCanvas.getContext('2d');
+
+        function getCanvasScaleFactor() {
+            return isLowDensityOn() ? 0.75 : 1.5;
+        }
+
+        function resizeCanvases() {
+            if (spectrumCanvas.parentElement.clientWidth > 0) {
+                spectrumCanvas.width = spectrumCanvas.parentElement.clientWidth;
+                spectrumCanvas.height = 100;
+            }
+            const scale = getCanvasScaleFactor();
+            renderCanvas.width = Math.max(1, Math.floor(renderCanvas.parentElement.clientWidth * scale));
+            renderCanvas.height = Math.max(1, Math.floor(renderCanvas.parentElement.clientHeight * scale));
+            feedbackCanvas.width = renderCanvas.width;
+            feedbackCanvas.height = renderCanvas.height;
+            layerCanvas.width = renderCanvas.width;
+            layerCanvas.height = renderCanvas.height;
+        }
+        window.addEventListener('resize', resizeCanvases);
+        setTimeout(() => {
+            applyConfigObject(parseConfigText(DEFAULT_CONFIG_TEXT), true);
+        }, 100);
+
+        // --- RUN MAIN LOOP ---
+        function runMainLoop(timestamp) {
+            const now = timestamp || performance.now();
+
+            if (isEcoModeOn()) {
+                if (document.hidden) {
+                    requestAnimationFrame(runMainLoop);
+                    return;
+                }
+                if (now - lastLoopFrameTime < 33) {
+                    requestAnimationFrame(runMainLoop);
+                    return;
+                }
+            }
+            lastLoopFrameTime = now;
+
+            const spectrumSectionCollapsed = document.getElementById('spectrumSection').classList.contains('collapsed');
+
+            if (!spectrumSectionCollapsed) {
+                specCtx.clearRect(0, 0, spectrumCanvas.width, spectrumCanvas.height);
+
+                if (audioAnalyser) {
+                    const bufferLength = audioAnalyser.frequencyBinCount;
+                    if (!freqDataArray || freqDataArray.length !== bufferLength) {
+                        freqDataArray = new Uint8Array(bufferLength);
+                    }
+                    audioAnalyser.getByteFrequencyData(freqDataArray);
+
+                    if (transientFlashes.length > 0) {
+                        transientFlashes = transientFlashes.filter(f => now < f.expiry);
+                    }
+
+                    let maxUsedFreq = Math.max(...bandsConfig.map(b => b.high), 5000);
+                    let maxBin = Math.min(bufferLength, Math.floor((maxUsedFreq / 20000) * bufferLength));
+
+                    const width = spectrumCanvas.width;
+                    const height = spectrumCanvas.height;
+                    const barWidth = width / Math.max(1, maxBin);
+
+                    for (let i = 0; i < maxBin; i++) {
+                        let barHeight = (freqDataArray[i] / 255) * height;
+                        specCtx.fillStyle = bandsConfig[0].color;
+                        for (let fIdx = 0; fIdx < transientFlashes.length; fIdx++) {
+                            const fl = transientFlashes[fIdx];
+                            if (i >= fl.startBin && i <= fl.endBin) {
+                                specCtx.fillStyle = '#ff9f1c';
+                                break;
+                            }
+                        }
+                        specCtx.fillRect(i * barWidth, height - barHeight, barWidth + 1, barHeight);
+                    }
+
+                    bandsConfig.forEach((b, idx) => {
+                        let yThresh = height - (b.threshold * height);
+                        specCtx.strokeStyle = b.color;
+                        specCtx.setLineDash([2, 4]);
+                        specCtx.beginPath();
+                        specCtx.moveTo(0, yThresh);
+                        specCtx.lineTo(width, yThresh);
+                        specCtx.stroke();
+                        specCtx.setLineDash([]);
+
+                        let lowBin = Math.floor((b.low / 20000) * bufferLength);
+                        let highBin = Math.min(bufferLength - 1, Math.floor((b.high / 20000) * bufferLength));
+                        let bandSum = 0;
+                        for (let i = lowBin; i <= highBin; i++) bandSum += freqDataArray[i];
+                        let bandAvg = (bandSum / Math.max(1, (highBin - lowBin + 1))) / 255;
+
+                        if (b.enabled && bandAvg > b.threshold && (now - b.lastTriggerTime) >= b.cooldown && Math.random() < 0.15) {
+                            b.lastTriggerTime = now;
+                            triggerEvent(idx + 1);
+
+                            let targetBin = Math.floor(((b.low + b.high) / 2 / 20000) * bufferLength);
+                            let span = Math.max(2, Math.floor((highBin - lowBin) * 0.1));
+                            transientFlashes.push({
+                                startBin: Math.max(0, targetBin - span),
+                                endBin: Math.min(bufferLength, targetBin + span),
+                                expiry: now + 30
+                            });
+                        }
+                    });
+                }
+            }
+
+            requestAnimationFrame(runMainLoop);
+        }
+        requestAnimationFrame(runMainLoop);
+
+        // --- EVENT-DRIVEN TRIGGER & RECURSIVE ENGINE ---
+        function triggerEvent(slotIdx) {
+            if (slotIdx === currentTriggerSlot) {
+                lastTriggerSlot = currentTriggerSlot;
+            } else {
+                lastTriggerSlot = currentTriggerSlot;
+                currentTriggerSlot = slotIdx;
+            }
+
+            processRecursiveModules();
+            renderCompositor();
+        }
+
+        function hasAnyRecursiveModuleEnabled() {
+            return (
+                document.getElementById('mod1Toggle').checked ||
+                document.getElementById('mod2Toggle').checked ||
+                document.getElementById('mod3Toggle').checked ||
+                document.getElementById('mod4Toggle').checked ||
+                document.getElementById('mod5Toggle').checked
+            );
+        }
+
+        function applyOperator(baseVal, sign, operand) {
+            if (sign === '+') return baseVal + operand;
+            if (sign === '-') return baseVal - operand;
+            if (sign === '×') return baseVal * operand;
+            if (sign === '÷') return Math.abs(operand) > 1e-6 ? baseVal / operand : baseVal;
+            return baseVal + operand;
+        }
+
+        function diceToLocalOffset(diceName, width, height) {
+            switch (diceName) {
+                case 'top-left': return { x: -width / 2, y: -height / 2 };
+                case 'top-right': return { x: width / 2, y: -height / 2 };
+                case 'bottom-left': return { x: -width / 2, y: height / 2 };
+                case 'bottom-right': return { x: width / 2, y: height / 2 };
+                case 'center':
+                default: return { x: 0, y: 0 };
+            }
+        }
+
+        function sampleChannelClamped(src, w, h, x, y, channelOffset) {
+            const sx = Math.min(w - 1, Math.max(0, Math.round(x)));
+            const sy = Math.min(h - 1, Math.max(0, Math.round(y)));
+            return src[(sy * w + sx) * 4 + channelOffset];
+        }
+
+        // --- RECURSIVE EFFECTS PROCESSOR (PER-PIXEL UV + EQUATIONS + 3-CHANNEL RGB SCALE/ROT) ---
+        function processRecursiveModules() {
+            const w = feedbackCanvas.width;
+            const h = feedbackCanvas.height;
+            if (w === 0 || h === 0) return;
+
+            const oldLayerEnabled = document.getElementById('enableOldLayer').checked;
+            const anyModEnabled = hasAnyRecursiveModuleEnabled();
+            if (isBypassRecursiveOn() && (!oldLayerEnabled || !anyModEnabled)) {
+                return;
+            }
+
+            const mod1Active = document.getElementById('mod1Toggle').checked;
+            const mod2Active = document.getElementById('mod2Toggle').checked;
+            const mod3Active = document.getElementById('mod3Toggle').checked;
+            const mod4Active = document.getElementById('mod4Toggle').checked;
+            const mod5Active = document.getElementById('mod5Toggle').checked;
+            if (!mod1Active && !mod2Active && !mod3Active && !mod4Active && !mod5Active) return;
+
+            const imgData = feedbackCtx.getImageData(0, 0, w, h);
+            const data = imgData.data;
+            const srcCopy = (mod1Active || mod2Active || mod3Active || mod4Active || mod5Active)
+                ? new Uint8ClampedArray(data)
+                : null;
+
+            const cx = w / 2;
+            const cy = h / 2;
+
+            const scaleFactors = [1, 1, 1];
+            const scaleAnchors = [
+                diceToLocalOffset(document.getElementById('mod1AnchorVal').value, w, h),
+                diceToLocalOffset(document.getElementById('mod1AnchorVal').value, w, h),
+                diceToLocalOffset(document.getElementById('mod1AnchorVal').value, w, h)
+            ];
+            const scalePivots = [
+                diceToLocalOffset(document.getElementById('mod1PivotVal').value, w, h),
+                diceToLocalOffset(document.getElementById('mod1PivotVal').value, w, h),
+                diceToLocalOffset(document.getElementById('mod1PivotVal').value, w, h)
+            ];
+
+            if (mod1Active) {
+                const n0 = parseFloat(document.getElementById('uvNum00').value) || 0;
+                const n1 = parseFloat(document.getElementById('uvNum01').value) || 0;
+                const n2 = parseFloat(document.getElementById('uvNum02').value) || 0;
+                const s0 = document.getElementById('uvSign00').value;
+                const s1 = document.getElementById('uvSign01').value;
+                const s2 = document.getElementById('uvSign02').value;
+                const splitEnabled = document.getElementById('uvScaleToggle').checked;
+                const expEnabled = document.getElementById('uvScaleExp').checked;
+
+                const vals = splitEnabled ? [n0, n1, n2] : [n0, n0, n0];
+                const signs = splitEnabled ? [s0, s1, s2] : [s0, s0, s0];
+
+                for (let c = 0; c < 3; c++) {
+                    let f = applyOperator(1.0, signs[c], vals[c]);
+                    if (expEnabled && Math.abs(vals[c]) > 0) {
+                        f = Math.pow(Math.max(0.05, f), 1 + vals[c] * 0.1);
+                    }
+                    scaleFactors[c] = Math.max(0.25, Math.min(2.5, f));
+                }
+            }
+
+            const rotAngles = [0, 0, 0];
+            const rotPivots = [
+                diceToLocalOffset(document.getElementById('mod2PivotVal').value, w, h),
+                diceToLocalOffset(document.getElementById('mod2PivotVal').value, w, h),
+                diceToLocalOffset(document.getElementById('mod2PivotVal').value, w, h)
+            ];
+            const rotAnchors = [
+                diceToLocalOffset(document.getElementById('mod2AnchorVal').value, w, h),
+                diceToLocalOffset(document.getElementById('mod2AnchorVal').value, w, h),
+                diceToLocalOffset(document.getElementById('mod2AnchorVal').value, w, h)
+            ];
+
+            if (mod2Active) {
+                const r0 = parseFloat(document.getElementById('uvRotNum00').value) || 0;
+                const r1 = parseFloat(document.getElementById('uvRotNum01').value) || 0;
+                const r2 = parseFloat(document.getElementById('uvRotNum02').value) || 0;
+                const rs0 = document.getElementById('uvRotSign00').value;
+                const rs1 = document.getElementById('uvRotSign01').value;
+                const rs2 = document.getElementById('uvRotSign02').value;
+                const rotSplit = document.getElementById('uvRotToggle').checked;
+                const rotExp = document.getElementById('uvRotExp').checked;
+
+                const rVals = rotSplit ? [r0, r1, r2] : [r0, r0, r0];
+                const rSigns = rotSplit ? [rs0, rs1, rs2] : [rs0, rs0, rs0];
+
+                for (let c = 0; c < 3; c++) {
+                    let deg = applyOperator(0.0, rSigns[c], rVals[c]);
+                    if (rotExp) {
+                        deg = Math.sign(deg || 1) * Math.pow(Math.abs(deg), 1.25);
+                    }
+                    rotAngles[c] = (deg * Math.PI) / 180;
+                }
+            }
+
+            const useUvWarp = (mod1Active || mod2Active);
+            const cosR = [Math.cos(rotAngles[0]), Math.cos(rotAngles[1]), Math.cos(rotAngles[2])];
+            const sinR = [Math.sin(rotAngles[0]), Math.sin(rotAngles[1]), Math.sin(rotAngles[2])];
+
+            const eq3 = (document.getElementById('eqInputBox')?.value || '').toLowerCase();
+            const eq5 = (document.getElementById('eqInputBoxDup')?.value || '').toLowerCase();
+            const useFract3 = mod3Active && eq3.includes('fract');
+            const useFract5 = mod5Active && eq5.includes('fract');
+            const gain3 = mod3Active ? 1.04 : 1.0;
+            const gain5 = mod5Active ? 0.94 : 1.0;
+            const totalGain = gain3 * gain5;
+
+            const groupingMode = document.getElementById('hybridGrouping')?.value || 'Pixel Brightness Grouping';
+            const hybridExpr = (document.getElementById('hybridText')?.value || '').toLowerCase();
+            const useUvAdvect = mod4Active && hybridExpr.includes('uv_new');
+            const satFactor = mod4Active ? (parseFloat(document.getElementById('satVal').innerText) / 100 || 1) : 1;
+            const hueShift = mod4Active && Boolean(document.getElementById('hueToggle').checked);
+
+            const fast = isFastPixelLoopOn();
+
+            for (let y = 0; y < h; y++) {
+                const dyCenter = y - cy;
+                for (let x = 0; x < w; x++) {
+                    const idx = (y * w + x) * 4;
+                    const dxCenter = x - cx;
+
+                    let r = srcCopy[idx];
+                    let g = srcCopy[idx + 1];
+                    let b = srcCopy[idx + 2];
+                    const a = srcCopy[idx + 3];
+
+                    if (useUvWarp) {
+                        for (let c = 0; c < 3; c++) {
+                            let sx = dxCenter;
+                            let sy = dyCenter;
+
+                            if (mod1Active) {
+                                const ax = scaleAnchors[c].x;
+                                const ay = scaleAnchors[c].y;
+                                const px = scalePivots[c].x;
+                                const py = scalePivots[c].y;
+                                const invS = 1 / scaleFactors[c];
+                                sx = ax + (sx - ax) * invS + (px - ax) * (1 - invS);
+                                sy = ay + (sy - ay) * invS + (py - ay) * (1 - invS);
+                            }
+
+                            if (mod2Active) {
+                                const pvx = rotPivots[c].x + rotAnchors[c].x * 0;
+                                const pvy = rotPivots[c].y + rotAnchors[c].y * 0;
+                                const relX = sx - pvx;
+                                const relY = sy - pvy;
+                                const cr = cosR[c];
+                                const sr = sinR[c];
+                                sx = pvx + (relX * cr + relY * sr);
+                                sy = pvy + (-relX * sr + relY * cr);
+                            }
+
+                            if (useUvAdvect) {
+                                const advScale = 0.008 * w;
+                                sx -= ((srcCopy[idx] / 255) - 0.5) * advScale;
+                                sy -= ((srcCopy[idx + 1] / 255) - 0.5) * advScale;
+                            }
+
+                            const sampled = sampleChannelClamped(srcCopy, w, h, cx + sx, cy + sy, c);
+                            if (c === 0) r = sampled;
+                            else if (c === 1) g = sampled;
+                            else b = sampled;
+                        }
+                    }
+
+                    if (mod4Active) {
+                        let groupWeight = 1.0;
+                        if (groupingMode === 'Pixel Brightness Grouping') {
+                            groupWeight = ((r + g + b) / (3 * 255));
+                        } else if (groupingMode === 'Luminosity Value Grouping') {
+                            groupWeight = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                        } else if (groupingMode === 'Alpha Mask Value Grouping') {
+                            groupWeight = a / 255;
+                        } else if (groupingMode === 'Atan Curve Mapping') {
+                            groupWeight = (Math.atan(((r + g + b) / 765 - 0.5) * 4) / Math.PI) + 0.5;
+                        }
+
+                        const effSat = 1 + (satFactor - 1) * (0.25 + 0.75 * groupWeight);
+                        if (Math.abs(effSat - 1) > 0.0001) {
+                            const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+                            r = gray + effSat * (r - gray);
+                            g = gray + effSat * (g - gray);
+                            b = gray + effSat * (b - gray);
+                        }
+
+                        if (hueShift) {
+                            const tmp = r;
+                            r = g;
+                            g = b;
+                            b = tmp;
+                        }
+                    }
+
+                    if (mod3Active || mod5Active) {
+                        r *= totalGain;
+                        g *= totalGain;
+                        b *= totalGain;
+
+                        if (useFract3 || useFract5) {
+                            r = ((r / 255) % 1 + 1) % 1 * 255;
+                            g = ((g / 255) % 1 + 1) % 1 * 255;
+                            b = ((b / 255) % 1 + 1) % 1 * 255;
+                        }
+                    }
+
+                    if (fast) {
+                        data[idx]     = r < 0 ? 0 : (r > 255 ? 255 : r);
+                        data[idx + 1] = g < 0 ? 0 : (g > 255 ? 255 : g);
+                        data[idx + 2] = b < 0 ? 0 : (b > 255 ? 255 : b);
+                    } else {
+                        data[idx]     = Math.min(255, Math.max(0, r));
+                        data[idx + 1] = Math.min(255, Math.max(0, g));
+                        data[idx + 2] = Math.min(255, Math.max(0, b));
+                    }
+                }
+            }
+
+            feedbackCtx.putImageData(imgData, 0, 0);
+        }
+
+        function resetRecursiveModule(modId) {
+            if (modId === 1) {
+                document.getElementById('mod1Toggle').checked = false;
+                document.getElementById('uvScaleToggle').checked = true;
+                document.getElementById('uvScaleExp').checked = false;
+                document.getElementById('uvNum00').value = '0.00';
+                document.getElementById('uvNum01').value = '0.00';
+                document.getElementById('uvNum02').value = '0.00';
+                updateModDice('mod1Anchor', 'center');
+                updateModDice('mod1Pivot', 'center');
+            } else if (modId === 2) {
+                document.getElementById('mod2Toggle').checked = false;
+                document.getElementById('uvRotToggle').checked = true;
+                document.getElementById('uvRotExp').checked = false;
+                document.getElementById('uvRotNum00').value = '0.00';
+                document.getElementById('uvRotNum01').value = '0.00';
+                document.getElementById('uvRotNum02').value = '0.00';
+                updateModDice('mod2Anchor', 'center');
+                updateModDice('mod2Pivot', 'center');
+            } else if (modId === 3) {
+                document.getElementById('mod3Toggle').checked = false;
+                document.getElementById('eqInputBox').value = 'RGB_new = fract(RGB_old * 1.04);';
+            } else if (modId === 4) {
+                document.getElementById('mod4Toggle').checked = false;
+                document.getElementById('hybridText').value = 'UV_new = UV_old + (RGB_old.rg - 0.5) * 0.008;';
+            } else if (modId === 5) {
+                document.getElementById('mod5Toggle').checked = false;
+                document.getElementById('eqInputBoxDup').value = 'RGB_new = RGB_old * 0.94;';
+            }
+        }
+
+        function loadEqPreset(val) {
+            if (val === 'contour') document.getElementById('eqInputBox').value = 'RGB_new = fract(RGB_old * 1.04);';
+            if (val === 'advection') document.getElementById('eqInputBox').value = 'UV_new = UV_old + (RGB_old.rg - 0.5) * 0.008;';
+            if (val === 'drain') document.getElementById('eqInputBox').value = 'UV_new = (UV_old - 0.5) * 1.02 + 0.5;';
+        }
+
+        function loadEqPresetDup(val) {
+            if (val === 'contour') document.getElementById('eqInputBoxDup').value = 'RGB_new = fract(RGB_old * 1.04);';
+            if (val === 'advection') document.getElementById('eqInputBoxDup').value = 'UV_new = UV_old + (RGB_old.rg - 0.5) * 0.008;';
+        }
+
+        function applyCustomBlend(targetCtx, sourceCanvas, mode, dialVal) {
+            const w = targetCtx.canvas.width;
+            const h = targetCtx.canvas.height;
+            if (w === 0 || h === 0) return;
+
+            if (isGpuBlendOn() && (mode === 'difference' || mode === 'screen' || mode === 'lighten')) {
+                targetCtx.save();
+                targetCtx.globalCompositeOperation = mode;
+                targetCtx.drawImage(sourceCanvas, 0, 0, w, h);
+                targetCtx.restore();
+                return;
+            }
+
+            if (scratchCanvas.width !== w || scratchCanvas.height !== h) {
+                scratchCanvas.width = w;
+                scratchCanvas.height = h;
+            }
+            scratchCtx.clearRect(0, 0, w, h);
+            scratchCtx.drawImage(sourceCanvas, 0, 0, w, h);
+
+            let baseData = targetCtx.getImageData(0, 0, w, h);
+            let srcData = scratchCtx.getImageData(0, 0, w, h);
+
+            let bPix = baseData.data;
+            let sPix = srcData.data;
+            const modGain = Math.max(0.1, Math.min(4.0, (dialVal || 32) / 32));
+
+            if (isFastPixelLoopOn()) {
+                for (let i = 0; i < bPix.length; i += 4) {
+                    const br = bPix[i], bg = bPix[i + 1], bb = bPix[i + 2];
+                    const sr = sPix[i] * modGain, sg = sPix[i + 1] * modGain, sb = sPix[i + 2] * modGain;
+
+                    if (mode === 'difference') {
+                        const dr = br - sr, dg = bg - sg, db = bb - sb;
+                        bPix[i]     = dr < 0 ? Math.min(255, -dr) : Math.min(255, dr);
+                        bPix[i + 1] = dg < 0 ? Math.min(255, -dg) : Math.min(255, dg);
+                        bPix[i + 2] = db < 0 ? Math.min(255, -db) : Math.min(255, db);
+                    } else if (mode === 'screen') {
+                        const csR = sr > 255 ? 255 : sr;
+                        const csG = sg > 255 ? 255 : sg;
+                        const csB = sb > 255 ? 255 : sb;
+                        bPix[i]     = 255 - ((255 - br) * (255 - csR)) / 255;
+                        bPix[i + 1] = 255 - ((255 - bg) * (255 - csG)) / 255;
+                        bPix[i + 2] = 255 - ((255 - bb) * (255 - csB)) / 255;
+                    } else if (mode === 'lighten') {
+                        bPix[i]     = br > sr ? br : (sr > 255 ? 255 : sr);
+                        bPix[i + 1] = bg > sg ? bg : (sg > 255 ? 255 : sg);
+                        bPix[i + 2] = bb > sb ? bb : (sb > 255 ? 255 : sb);
+                    }
+                }
+            } else {
+                for (let i = 0; i < bPix.length; i += 4) {
+                    let br = bPix[i], bg = bPix[i + 1], bb = bPix[i + 2];
+                    let sr = sPix[i] * modGain, sg = sPix[i + 1] * modGain, sb = sPix[i + 2] * modGain;
+
+                    if (mode === 'difference') {
+                        bPix[i]     = Math.min(255, Math.abs(br - sr));
+                        bPix[i + 1] = Math.min(255, Math.abs(bg - sg));
+                        bPix[i + 2] = Math.min(255, Math.abs(bb - sb));
+                    } else if (mode === 'screen') {
+                        bPix[i]     = 255 - ((255 - br) * (255 - Math.min(255, sr)) / 255);
+                        bPix[i + 1] = 255 - ((255 - bg) * (255 - Math.min(255, sg)) / 255);
+                        bPix[i + 2] = 255 - ((255 - bb) * (255 - Math.min(255, sb)) / 255);
+                    } else if (mode === 'lighten') {
+                        bPix[i]     = Math.min(255, Math.max(br, sr));
+                        bPix[i + 1] = Math.min(255, Math.max(bg, sg));
+                        bPix[i + 2] = Math.min(255, Math.max(bb, sb));
+                    }
+                }
+            }
+            targetCtx.putImageData(baseData, 0, 0);
+        }
+
+        function applyLayerTransform(ctx, imgWidth, imgHeight, scaleVal, rotVal, anchorVal, pivotVal, posX = 0, posY = 0) {
+            const anchorOff = diceToLocalOffset(anchorVal, imgWidth, imgHeight);
+            const pivotOff = diceToLocalOffset(pivotVal, imgWidth, imgHeight);
+
+            const ax = anchorOff.x * (1 - scaleVal);
+            const ay = anchorOff.y * (1 - scaleVal);
+
+            const centerX = ctx.canvas.width / 2 + posX;
+            const centerY = ctx.canvas.height / 2 + posY;
+
+            ctx.translate(centerX + ax, centerY + ay);
+            ctx.translate(pivotOff.x, pivotOff.y);
+            ctx.rotate(rotVal);
+            ctx.scale(scaleVal, scaleVal);
+            ctx.translate(-pivotOff.x, -pivotOff.y);
+        }
+
+        function drawOldLayerPass() {
+            if (!document.getElementById('enableOldLayer').checked || feedbackCanvas.width === 0) return;
+
+            const oldPosX = parseFloat(document.getElementById('oldPosXKnob')?.getAttribute('data-val')) || 0;
+            const oldPosY = parseFloat(document.getElementById('oldPosYKnob')?.getAttribute('data-val')) || 0;
+            const hasOldOffset = Math.abs(oldPosX) > 0.0001 || Math.abs(oldPosY) > 0.0001;
+
+            const oldScaleRaw = parseFloat(document.getElementById('oldScaleKnob').getAttribute('data-val'));
+            const scaleVal = nonLinearScaleVal(oldScaleRaw) / 100;
+            const rot = parseFloat(document.getElementById('oldRotKnob').getAttribute('data-val')) * Math.PI / 180;
+            const anchor = document.getElementById('oldAnchorVal').value;
+            const pivot = document.getElementById('oldPivotVal').value;
+            const opacity = document.getElementById('oldOpacity').value / 100;
+            const oldBlend = document.getElementById('oldBlend').value;
+
+            renderCtx.save();
+            renderCtx.globalAlpha = opacity;
+            if (oldBlend === 'lighter') {
+                renderCtx.globalCompositeOperation = 'lighter';
+            }
+            applyLayerTransform(
+                renderCtx,
+                feedbackCanvas.width,
+                feedbackCanvas.height,
+                scaleVal,
+                rot,
+                anchor,
+                pivot,
+                hasOldOffset ? oldPosX : 0,
+                hasOldOffset ? oldPosY : 0
+            );
+            renderCtx.drawImage(feedbackCanvas, -feedbackCanvas.width / 2, -feedbackCanvas.height / 2);
+            renderCtx.restore();
+
+            if (oldBlend !== 'source-over' && oldBlend !== 'lighter') {
+                if (layerCanvas.width !== renderCanvas.width || layerCanvas.height !== renderCanvas.height) {
+                    layerCanvas.width = renderCanvas.width;
+                    layerCanvas.height = renderCanvas.height;
+                }
+                layerCtx.clearRect(0, 0, layerCanvas.width, layerCanvas.height);
+                layerCtx.save();
+                layerCtx.globalAlpha = opacity;
+                applyLayerTransform(
+                    layerCtx,
+                    feedbackCanvas.width,
+                    feedbackCanvas.height,
+                    scaleVal,
+                    rot,
+                    anchor,
+                    pivot,
+                    hasOldOffset ? oldPosX : 0,
+                    hasOldOffset ? oldPosY : 0
+                );
+                layerCtx.drawImage(feedbackCanvas, -feedbackCanvas.width / 2, -feedbackCanvas.height / 2);
+                layerCtx.restore();
+                applyCustomBlend(renderCtx, layerCanvas, oldBlend, parseInt(document.getElementById('oldDial').value));
+            }
+        }
+
+        function renderCompositor() {
+            renderCtx.clearRect(0, 0, renderCanvas.width, renderCanvas.height);
+
+            let currentImg = loadedImages[currentTriggerSlot] || loadedImages[0];
+            if (!currentImg) return;
+
+            let isRetriggerState = (lastTriggerSlot === currentTriggerSlot && currentTriggerSlot !== 0);
+            let activePrefix = isRetriggerState ? 'ret' : 'new';
+            let activePlacement = document.getElementById(activePrefix + 'Placement').value;
+
+            let drawOldCompositeFirst = true;
+            if (activePlacement === 'bottom') {
+                drawOldCompositeFirst = false;
+            } else if (activePlacement === 'alternate') {
+                placementSequenceCounter++;
+                drawOldCompositeFirst = (placementSequenceCounter % 2 === 0);
+            } else if (activePlacement === 'minivan') {
+                placementSequenceCounter = (placementSequenceCounter + 1) % 5;
+                drawOldCompositeFirst = (placementSequenceCounter >= 2);
+            }
+
+            if (drawOldCompositeFirst) {
+                drawOldLayerPass();
+            }
+
+            let layerEnabled = document.getElementById(isRetriggerState ? 'enableRetrigger' : 'enableNewLayer').checked;
+            if (layerEnabled) {
+                const posX = parseFloat(document.getElementById('newPosXKnob')?.getAttribute('data-val')) || 0;
+                const posY = parseFloat(document.getElementById('newPosYKnob')?.getAttribute('data-val')) || 0;
+                const scaleRaw = parseFloat(document.getElementById(activePrefix + 'ScaleKnob').getAttribute('data-val'));
+                const scaleVal = nonLinearScaleVal(scaleRaw) / 100;
+                const rot = parseFloat(document.getElementById(activePrefix + 'RotKnob').getAttribute('data-val')) * Math.PI / 180;
+                const anchor = document.getElementById(activePrefix + 'AnchorVal').value;
+                const pivot = document.getElementById(activePrefix + 'PivotVal').value;
+                const opacity = document.getElementById(activePrefix + 'Opacity').value / 100;
+                const blendMode = document.getElementById(activePrefix + 'Blend').value;
+
+                if (blendMode === 'source-over' || blendMode === 'lighter') {
+                    renderCtx.save();
+                    renderCtx.globalAlpha = opacity;
+                    if (blendMode === 'lighter') {
+                        renderCtx.globalCompositeOperation = 'lighter';
+                    }
+                    applyLayerTransform(renderCtx, currentImg.width, currentImg.height, scaleVal, rot, anchor, pivot, posX, posY);
+                    renderCtx.drawImage(currentImg, -currentImg.width / 2, -currentImg.height / 2);
+                    renderCtx.restore();
+                } else {
+                    if (layerCanvas.width !== renderCanvas.width || layerCanvas.height !== renderCanvas.height) {
+                        layerCanvas.width = renderCanvas.width;
+                        layerCanvas.height = renderCanvas.height;
+                    }
+                    layerCtx.clearRect(0, 0, layerCanvas.width, layerCanvas.height);
+                    layerCtx.save();
+                    layerCtx.globalAlpha = opacity;
+                    applyLayerTransform(layerCtx, currentImg.width, currentImg.height, scaleVal, rot, anchor, pivot, posX, posY);
+                    layerCtx.drawImage(currentImg, -currentImg.width / 2, -currentImg.height / 2);
+                    layerCtx.restore();
+
+                    applyCustomBlend(renderCtx, layerCanvas, blendMode, parseInt(document.getElementById(activePrefix + 'Dial').value));
+                }
+            }
+
+            if (!drawOldCompositeFirst) {
+                drawOldLayerPass();
+            }
+
+            feedbackCtx.clearRect(0, 0, feedbackCanvas.width, feedbackCanvas.height);
+            feedbackCtx.drawImage(renderCanvas, 0, 0);
+        }
+    </script>
+</body>
+</html>
+```[cite: 1]
+
+---
+
+### Default Config File Format (`config001.txt`)
+
+```text
+TRACK_PATH=TUNES/GnB_Chili_01.mp3
+$$$ String path to audio track (default TUNES/GnB_Chili_01.mp3) $$$
+MOBILE_EFFICIENCY_SECTION=C
+$$$ C=Collapsed / E=Expanded $$$
+LOW_DENSITY=1
+$$$ 0=Off / 1=On $$$
+BYPASS_RECURSIVE=1
+$$$ 0=Off / 1=On $$$
+GPU_BLEND=1
+$$$ 0=Off / 1=On $$$
+FAST_PIXEL_LOOP=1
+$$$ 0=Off / 1=On $$$
+ECO_MODE=0
+$$$ 0=Off / 1=On $$$
+CAMERA_SECTION=C
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_CAM=0
+$$$ 0=Off / 1=On $$$
+CAM_SOURCE_INDEX=0
+$$$ Integer camera index (0=Camera 1, 1=Camera 2, etc.) $$$
+CAM_OPACITY=100.00
+$$$ Number 0 to 100 $$$
+IMAGE_SLOTS_SECTION=C
+$$$ C=Collapsed / E=Expanded $$$
+SLOT_0_IDLE=
+$$$ File path or empty string $$$
+SLOT_1_KICK=IMG/19033.png
+$$$ File path $$$
+SLOT_2_SNARE=IMG/19028.png
+$$$ File path $$$
+SLOT_3_CLAP=IMG/19029.png
+$$$ File path $$$
+SLOT_4_HAT=IMG/19030.png
+$$$ File path $$$
+SLOT_5_PERC=IMG/19031.png
+$$$ File path $$$
+SPECTRUM_SECTION=E
+$$$ C=Collapsed / E=Expanded $$$
+DSP_SECTION=C
+$$$ C=Collapsed / E=Expanded $$$
+BAND_1_ENABLED=1
+$$$ 0=Off / 1=On $$$
+BAND_1_LOW=0.00
+$$$ Number 0 to 20000 $$$
+BAND_1_HIGH=980.00
+$$$ Number 0 to 20000 $$$
+BAND_1_THRESHOLD=65.00
+$$$ Number 0 to 100 $$$
+BAND_1_COOLDOWN_NOTE=32nd
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_2_ENABLED=1
+$$$ 0=Off / 1=On $$$
+BAND_2_LOW=1000.00
+$$$ Number 0 to 20000 $$$
+BAND_2_HIGH=2680.00
+$$$ Number 0 to 20000 $$$
+BAND_2_THRESHOLD=30.00
+$$$ Number 0 to 100 $$$
+BAND_2_COOLDOWN_NOTE=Half
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_3_ENABLED=1
+$$$ 0=Off / 1=On $$$
+BAND_3_LOW=2800.00
+$$$ Number 0 to 20000 $$$
+BAND_3_HIGH=5220.00
+$$$ Number 0 to 20000 $$$
+BAND_3_THRESHOLD=36.00
+$$$ Number 0 to 100 $$$
+BAND_3_COOLDOWN_NOTE=16th
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_4_ENABLED=1
+$$$ 0=Off / 1=On $$$
+BAND_4_LOW=5700.00
+$$$ Number 0 to 20000 $$$
+BAND_4_HIGH=8700.00
+$$$ Number 0 to 20000 $$$
+BAND_4_THRESHOLD=40.00
+$$$ Number 0 to 100 $$$
+BAND_4_COOLDOWN_NOTE=16th
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+BAND_5_ENABLED=0
+$$$ 0=Off / 1=On $$$
+BAND_5_LOW=8900.00
+$$$ Number 0 to 20000 $$$
+BAND_5_HIGH=12000.00
+$$$ Number 0 to 20000 $$$
+BAND_5_THRESHOLD=50.00
+$$$ Number 0 to 100 $$$
+BAND_5_COOLDOWN_NOTE=8th
+$$$ 64th / 32nd / 16th / 8th / Quarter / Half $$$
+TEMPO_SYNC=1
+$$$ 0=Off / 1=On $$$
+NEW_LAYER_SECTION=E
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_NEW_LAYER=1
+$$$ 0=Off / 1=On $$$
+NEW_OPACITY=100.00
+$$$ Number 0 to 100 $$$
+NEW_PLACEMENT=top
+$$$ top / bottom / alternate / minivan $$$
+NEW_BLEND=source-over
+$$$ source-over / lighter / screen / difference / lighten $$$
+NEW_POS_X=0.00
+$$$ Number -500 to 500 $$$
+NEW_POS_Y=95.00
+$$$ Number -500 to 500 $$$
+NEW_SCALE_DISPLAY=37.51
+$$$ Non-linear displayed scale (0 to 150) $$$
+NEW_ANCHOR=center
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+NEW_ROTATION=-0.00
+$$$ Degrees number $$$
+NEW_ROT_PIVOT=center
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+RET_LAYER_SECTION=E
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_RETRIGGER=1
+$$$ 0=Off / 1=On $$$
+RET_OPACITY=67.00
+$$$ Number 0 to 100 $$$
+RET_PLACEMENT=alternate
+$$$ top / bottom / alternate / minivan $$$
+RET_BLEND=lighten
+$$$ source-over / lighter / screen / difference / lighten $$$
+RET_SCALE_DISPLAY=70.99
+$$$ Non-linear displayed scale (0 to 150) $$$
+RET_ANCHOR=bottom-left
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+RET_ROTATION=12.60
+$$$ Degrees number $$$
+RET_ROT_PIVOT=top-right
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+OLD_LAYER_SECTION=E
+$$$ C=Collapsed / E=Expanded $$$
+ENABLE_OLD_LAYER=1
+$$$ 0=Off / 1=On $$$
+OLD_OPACITY=100.00
+$$$ Number 0 to 100 $$$
+OLD_BLEND=source-over
+$$$ source-over / lighter / screen / difference / lighten $$$
+OLD_POS_X=0.00
+$$$ Number -500 to 500 $$$
+OLD_POS_Y=0.00
+$$$ Number -500 to 500 $$$
+OLD_SCALE_DISPLAY=98.21
+$$$ Non-linear displayed scale (0 to 150) $$$
+OLD_ANCHOR=bottom-left
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+OLD_ROTATION=12.60
+$$$ Degrees number $$$
+OLD_ROT_PIVOT=top-right
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+MOD1_UV_SCALE_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+UV_SCALE_SPLIT_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+UV_SCALE_EXP=0
+$$$ 0=Off / 1=On $$$
+MOD1_ANCHOR=top-left
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+MOD1_PIVOT=top-right
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+UV_NUM_00=-0.001
+$$$ Number string $$$
+UV_SIGN_00=-
+$$$ + / - / × / ÷ $$$
+UV_NUM_01=0.002
+$$$ Number string $$$
+UV_SIGN_01=+
+$$$ + / - / × / ÷ $$$
+UV_NUM_02=0.00
+$$$ Number string $$$
+UV_SIGN_02=+
+$$$ + / - / × / ÷ $$$
+MOD2_UV_ROT_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+UV_ROT_SPLIT_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+UV_ROT_EXP=0
+$$$ 0=Off / 1=On $$$
+MOD2_ANCHOR=bottom-left
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+MOD2_PIVOT=bottom-right
+$$$ top-left / top-right / center / bottom-left / bottom-right $$$
+UV_ROT_NUM_00=0.001
+$$$ Number string $$$
+UV_ROT_SIGN_00=+
+$$$ + / - / × / ÷ $$$
+UV_ROT_NUM_01=-0.002
+$$$ Number string $$$
+UV_ROT_SIGN_01=+
+$$$ + / - / × / ÷ $$$
+UV_ROT_NUM_02=0.00
+$$$ Number string $$$
+UV_ROT_SIGN_02=+
+$$$ + / - / × / ÷ $$$
+MOD3_FEEDBACK_EQ_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+MOD4_HYBRID_GLITCH_TOGGLE=1
+$$$ 0=Off / 1=On $$$
+HYBRID_GROUPING=Luminosity Value Grouping
+$$$ Pixel Brightness Grouping / Luminosity Value Grouping / Alpha Mask Value Grouping / Atan Curve Mapping $$$
+MOD5_FEEDBACK_EQ_DUP_TOGGLE=0
+$$$ 0=Off / 1=On $$$
+```[cite: 1]
+
+Would you like to adjust any parameter names or add any additional controls into the exported config file?
